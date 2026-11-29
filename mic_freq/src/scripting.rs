@@ -108,13 +108,13 @@ impl ScriptRuntime {
         engine.set_max_map_size(128);
         engine.set_strict_variables(true);
         engine.disable_symbol("eval");
+        engine.disable_symbol("import");
         let ast = engine
             .compile(source)
             .map_err(|error| ScriptError::Compile(error.to_string()))?;
-        if ast
-            .iter_functions()
-            .all(|function| function.name != "update")
-        {
+        if ast.iter_functions().all(|function| {
+            function.name != "update" || function.params.len() != 1 || function.this_type.is_some()
+        }) {
             return Err(ScriptError::MissingUpdate);
         }
         Ok(Self {
@@ -177,17 +177,18 @@ fn parse_controls(value: Dynamic) -> Result<ScriptControls, ScriptError> {
         };
     }
     if let Some(value) = map.get("band") {
-        controls.band = Some(match text(value, "band")?.as_str() {
-            "low" => VoiceBand::Low,
-            "mid" => VoiceBand::Mid,
-            "high" => VoiceBand::High,
-            "global" | "unpitched" | "auto" => VoiceBand::Unknown,
+        controls.band = match text(value, "band")?.as_str() {
+            "auto" => None,
+            "low" => Some(VoiceBand::Low),
+            "mid" => Some(VoiceBand::Mid),
+            "high" => Some(VoiceBand::High),
+            "global" | "unpitched" => Some(VoiceBand::Unknown),
             other => {
                 return Err(ScriptError::InvalidOutput(format!(
                     "band `{other}` must be low, mid, high, global, or auto"
                 )));
             }
-        });
+        };
     }
     controls.bounce = optional_float(&map, "bounce", 0.0, 2.0)?;
     controls.scale = optional_float(&map, "scale", 0.2, 1.0)?;
@@ -275,6 +276,34 @@ mod tests {
         assert!(matches!(
             infinite.update(ScriptInput::default()),
             Err(ScriptError::Runtime(_))
+        ));
+    }
+
+    #[test]
+    fn auto_band_leaves_live_pitch_in_control() {
+        let mut runtime =
+            ScriptRuntime::from_source(r#"fn update(input) { #{ band: "auto" } }"#).unwrap();
+        assert_eq!(
+            runtime
+                .update(ScriptInput {
+                    band: VoiceBand::Low,
+                    ..Default::default()
+                })
+                .unwrap()
+                .band,
+            None
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_entry_point_and_external_imports_at_load() {
+        assert!(matches!(
+            ScriptRuntime::from_source("fn update() { #{} }"),
+            Err(ScriptError::MissingUpdate)
+        ));
+        assert!(matches!(
+            ScriptRuntime::from_source(r#"import "helpers" as helpers; fn update(input) { #{} }"#),
+            Err(ScriptError::Compile(_))
         ));
     }
 

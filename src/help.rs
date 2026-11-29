@@ -218,7 +218,7 @@ pub const HELP_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("PA Export", PA_EXPORT_TIP),
             ("PA Import", PA_IMPORT_TIP),
             ("Inventory", "Open a list window of every file across all nested grids."),
-            ("Asset Inventory", "Live asset management for the current grid. Drop multiple files on a row to add to that cell's stack, or on blank panel space to create a new stacked asset cell. Search, open, promote, extract, remove, paste and unstack; transfers show progress and changes save with undo/redo."),
+            ("Items", "Live content management for the current grid. Drop multiple files on a row to add to that cell's stack, or on blank panel space to create a new stacked asset cell. Search, open, promote, extract, remove, paste and unstack; transfers show progress and changes save with undo/redo."),
             ("Stack Items", "Search this cell's files and grids. Arrows/Home/End focus; Enter opens; Delete removes; Ctrl+V stacks clipboard items; Ctrl+Z/Ctrl+Y undo/redo. Row controls bring to top, open, extract into a free cell or remove. Non-empty nested grids require confirmation."),
             ("Grid Folder", "Open this grid's own folder in your file manager (O). Each grid gets a folder the first time it is used; files dropped or pasted onto the grid are copied into its assets/ subfolder, as are pasted images and URL downloads. Right-click a nested grid -> Open its grid folder."),
             ("Undo / Redo", "Step back or forward through edits: paste, drop, move, delete, new grid, downloads and Ruby changes (Ctrl+Z / Ctrl+Y). Keeps the last 200 steps per session."),

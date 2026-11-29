@@ -10,8 +10,8 @@ use std::error::Error;
 use std::fmt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const SAMPLE_RATE: u32 = 44_100;
 pub const STEPS_PER_PATTERN: usize = 16;

@@ -44,6 +44,9 @@ Scripts implement `update(input)` and return a map. Input fields expose `frame`,
 `pose`, `muted`, `gate_db`, and `loud_delta_db`. Optional output fields are
 `pose`, `band`, `bounce`, `scale`, `mirror`, `blink`, `gate_db`,
 `loud_delta_db`, and `gain_db`. Manual pose selection and mute take priority.
+Use `band: "auto"` to follow the detected pitch or `band: "global"` to use
+global artwork. `--check-script` exercises idle, Low, Mid, High, and muted
+sample frames; it is a smoke test, not a check of every possible input.
 
 Rhai supplies variables, arithmetic, recursion, functions, loops, arrays and
 maps, so scripts are computationally Turing complete. mic_freq bounds operation
@@ -61,7 +64,7 @@ selenite --composer song.json
 mic_freq --self-test
 ```
 
-`--self-test` is a headless RC diagnostic. It checks JSON projects, theory,
+`--self-test` is a headless diagnostic. It checks JSON projects, theory,
 rendered pitch analysis, WAV round-trip and rhythm tracking without opening a
 display or an audio device.
 
@@ -131,13 +134,15 @@ Put `idle.png`, `talking.png`, and `loud.png` in your avatar folder. Folder prio
 
 PNG, JPG/JPEG, BMP, GIF (first frame), QOI, and TGA are supported. Use transparent PNGs and identically sized canvases for consistent framing. Optional `idle_blink.png`, `talking_blink.png`, and `loud_blink.png` provide closed-eye variants; each must match its base pose's dimensions. Missing blink art falls back to the base pose. Only one image per name is allowed, case-insensitively. Click **Artwork** to replace any global open or closed-eye slot by browsing directories or dropping a file.
 
-For pitch-specific animation, add images named `low_idle`, `low_talking`, and
-`low_loud` (and the corresponding `mid_` and `high_` names). Each can also have
+For pitch-specific animation, Low uses `low_idle`, `low_talking`, and `low_loud`.
+Mid and High use the corresponding `mid_` and `high_` names. Each pose can have
 a `_blink` closed-eye variant, such as `low_talking_blink.png`. All supported
 image formats are accepted. An absent pitch pose falls back to the matching
 global pose, and an absent pitch blink falls back to that pitch's open pose.
 Artwork slots are independent: files with the same original name are copied
 under their band-specific names, so editing one band does not replace another.
+The **Extra Low hold** slider adds 0–1000 ms before switching from Low to a
+sustained Mid or High pitch. It does not change volume sensitivity.
 
 ## Studio controls
 
@@ -145,7 +150,7 @@ under their band-specific names, so editing one band does not replace another.
 - The **Edit** button beside each Low/Mid/High gain opens an independent frequency-animation window. Configure that pitch band's gain, bounce, avatar size, mirroring and blinking, then select one of the Idle/Talking/Loud open or closed-eye artwork slots and drop an image into it. **Custom animation** starts off so existing global controls continue to apply; turning it on or moving a per-band animation control enables that override. Remove Selected returns an artwork slot to the global pose. Closing the editor reloads its artwork and settings into Audio Studio.
 - **Help** or **F1** opens the in-app mic_freq guide. Its PNGTuber box section explains the capture-only mode and every exit shortcut.
 - Artwork and frequency editor controls use a fixed logical canvas that scales proportionally with their windows, so labels, buttons, sliders, and browse hit targets remain aligned at any size.
-- **Calibrate noise gate** measures three seconds of room noise. Stay quiet during calibration, then test normal speech and adjust as needed.
+- **Noise setup** measures three seconds of room noise; stay quiet. Then choose **Voice setup** and speak normally for five seconds. The observed pitch bands are adjusted toward 12 dB above the gate, within the gain sliders' limits; unobserved bands stay unchanged. Repeat while using other pitches if desired, then fine-tune the sliders and loud threshold.
 - The sidebar shows the currently active band and the detected fundamental pitch.
   Voice pitch uses an 80 ms window updated every 50 ms; the separate signal
   analyzer uses its own window and may report a different instantaneous pitch.
@@ -155,7 +160,7 @@ under their band-specific names, so editing one band does not replace another.
 - Drop one avatar folder or pose image into the window to switch sets. **R** reloads edited artwork. Failed reloads preserve the current set.
 - Background swatches select green, magenta, or dark. **PNGTuber box** hides every control, meter, error, and the operating-system title bar/frame. Press **C** or click the canvas once to restore them.
 
-The gate ranges from -120 to 0 dBFS and defaults to -45 dBFS; talking starts 4 dB above it. Loud talking starts 24 dB above it by default, independently adjustable from 4 to 120 dB above the gate. It requires 300 ms of sustained loud input while talking; brief peaks do not trigger it, and idle never jumps directly to loud. Very high settings may be unreachable for your microphone, even with voice gain. Lower the loud threshold if your microphone never reaches the loud pose, or raise it if normal speech triggers loud too easily. Low, Mid and High voice gains each range from -18 to +18 dB, allowing deeper or brighter microphones and voices to use different sensitivities. During speech, a detected band and its gain are retained for up to 300 ms of unpitched input; longer dropouts use the global artwork and no frequency gain. Idle and mute use global artwork and animation. Smoothing and 4 dB hysteresis reduce flicker.
+The gate ranges from -120 to 0 dBFS and defaults to -45 dBFS; talking starts 4 dB above it. Loud talking starts 24 dB above it by default, independently adjustable from 4 to 120 dB above the gate. It requires 180 ms of loud input while talking. Brief dips between syllables can slow confirmation without restarting it; isolated peaks do not trigger it, and idle never jumps directly to loud. Very high settings may be unreachable for your microphone, even with voice gain. Lower the loud threshold if your microphone never reaches the loud pose, or raise it if normal speech triggers loud too easily. Low, Mid and High voice gains each range from -18 to +18 dB and follow fundamental pitch, not speaking volume; raising your volume alone does not necessarily change bands. The pitch display and highlighted gain label show which band is detected. Brief unpitched input retains the last detected band's gain for up to 300 ms; longer dropouts use no frequency gain. Idle and mute use global artwork and animation. Smoothing and 4 dB hysteresis reduce flicker.
 
 Full-scene anti-aliasing uses 4-sample supersampling: the avatar and text render at twice the window's width and height before being smoothly downsampled. Avatar textures also use mipmaps and trilinear filtering. The render buffer follows window resizing; this avoids requesting a window MSAA mode that can fail on some GLX drivers.
 

@@ -1,6 +1,6 @@
 [package]
 name = "mic_freq"
-version = "6.0.0-rc.1"
+version = "6.0.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Selenite microphone suite with voice-reactive PNGTuber artwork and signal analysis"

@@ -5,7 +5,9 @@ use mic_freq::scripting::{ScriptInput, ScriptRuntime};
 #[allow(dead_code)]
 mod portable;
 use mic_freq::studio::{self, BlinkState, Settings};
-use mic_freq::voice::{self, AvatarMotion, AvatarState, VoiceBand, VoiceBandTracker, VoiceState};
+use mic_freq::voice::{
+    self, AvatarMotion, AvatarState, VoiceBand, VoiceBandTracker, VoicePitchTracker, VoiceState,
+};
 use raylib::prelude::*;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -86,23 +88,23 @@ fn image_named(dir: &Path, stem: &str) -> Result<Option<PathBuf>, Box<dyn Error>
     Ok(found)
 }
 
-struct AvatarImageSet {
-    poses: [Texture2D; 3],
-    blinks: [Option<Texture2D>; 3],
+struct AvatarImageSet<T> {
+    poses: [T; 3],
+    blinks: [Option<T>; 3],
 }
 
-struct FrequencyImageSet {
-    poses: [Option<Texture2D>; 3],
-    blinks: [Option<Texture2D>; 3],
+struct FrequencyImageSet<T> {
+    poses: [Option<T>; 3],
+    blinks: [Option<T>; 3],
 }
 
-struct AvatarImages {
-    base: AvatarImageSet,
-    frequencies: [FrequencyImageSet; 3],
+struct AvatarImages<T> {
+    base: AvatarImageSet<T>,
+    frequencies: [FrequencyImageSet<T>; 3],
 }
 
-impl AvatarImages {
-    fn texture(&self, band: VoiceBand, state: AvatarState, closed: bool) -> &Texture2D {
+impl<T> AvatarImages<T> {
+    fn texture(&self, band: VoiceBand, state: AvatarState, closed: bool) -> &T {
         let state_index = state.index();
         if let Some(index) = band.index() {
             let profile = &self.frequencies[index];
@@ -160,7 +162,7 @@ fn load_images(
     rl: &mut RaylibHandle,
     thread: &RaylibThread,
     dir: &Path,
-) -> Result<AvatarImages, Box<dyn Error>> {
+) -> Result<AvatarImages<Texture2D>, Box<dyn Error>> {
     let mut textures = Vec::new();
     let mut blinks = Vec::new();
     for state in AvatarState::ALL {
@@ -706,6 +708,15 @@ fn slider_amount(bounds: Rectangle, x: f32) -> f32 {
     ((x - bounds.x) / bounds.width).clamp(0.0, 1.0)
 }
 
+fn sidebar_slider_rect(panel: f32, top: f32, index: usize) -> Rectangle {
+    match index {
+        1..=3 => frequency_slider_rect(panel, top),
+        5 => Rectangle::new(panel, top, 144.0, 34.0),
+        6 => Rectangle::new(panel + 154.0, top, 144.0, 34.0),
+        _ => control_rect(panel, top),
+    }
+}
+
 fn range_value(amount: f32, min: f32, max: f32) -> f32 {
     min + amount * (max - min)
 }
@@ -716,6 +727,104 @@ fn range_amount(value: f32, min: f32, max: f32) -> f32 {
 
 fn calibrated_gate(peak_db: f32) -> f32 {
     (peak_db + 6.0).clamp(studio::GATE_MIN_DB, studio::GATE_MAX_DB)
+}
+
+enum Calibration {
+    Noise {
+        elapsed: f32,
+        captured: f32,
+        peak: Option<f32>,
+    },
+    Voice {
+        elapsed: f32,
+        levels: [Vec<f32>; 3],
+    },
+}
+
+impl Calibration {
+    fn noise() -> Self {
+        Self::Noise {
+            elapsed: 0.0,
+            captured: 0.0,
+            peak: None,
+        }
+    }
+
+    fn voice() -> Self {
+        Self::Voice {
+            elapsed: 0.0,
+            levels: std::array::from_fn(|_| Vec::new()),
+        }
+    }
+
+    fn observe(
+        &mut self,
+        dt: f32,
+        fresh_seconds: f32,
+        db: f32,
+        new_pitch: Option<Option<f32>>,
+        gate_db: f32,
+    ) -> bool {
+        match self {
+            Self::Noise {
+                elapsed,
+                captured,
+                peak,
+            } => {
+                *elapsed += dt.max(0.0);
+                if fresh_seconds > 0.0 {
+                    *captured += fresh_seconds;
+                    *peak = Some(peak.map_or(db, |previous| previous.max(db)));
+                }
+                *elapsed >= 3.0
+            }
+            Self::Voice { elapsed, levels } => {
+                *elapsed += dt.max(0.0);
+                if db >= gate_db + 3.0 {
+                    if let Some(index) = new_pitch
+                        .map(VoiceBand::from_frequency)
+                        .and_then(VoiceBand::index)
+                    {
+                        levels[index].push(db);
+                    }
+                }
+                *elapsed >= 5.0
+            }
+        }
+    }
+
+    fn finish(self, settings: &mut Settings) -> Result<String, String> {
+        match self {
+            Self::Noise { captured, peak, .. } => {
+                if captured < 1.0 {
+                    return Err(
+                        "Noise calibration failed: insufficient fresh microphone audio".into(),
+                    );
+                }
+                let peak = peak.ok_or("Noise calibration failed: no microphone samples")?;
+                settings.gate_db = calibrated_gate(peak);
+                Ok(format!("Noise gate set to {:.0} dB", settings.gate_db))
+            }
+            Self::Voice { mut levels, .. } => {
+                let mut calibrated = Vec::new();
+                for (band, samples) in VoiceBand::ALL.into_iter().zip(&mut levels) {
+                    if samples.len() < 6 {
+                        continue;
+                    }
+                    samples.sort_by(f32::total_cmp);
+                    let median = samples[samples.len() / 2];
+                    settings.set_frequency_gain(band, settings.gate_db + 12.0 - median);
+                    calibrated.push(band.label());
+                }
+                if calibrated.is_empty() {
+                    return Err(
+                        "Voice calibration failed: not enough pitched speech above the gate".into(),
+                    );
+                }
+                Ok(format!("Calibrated {} voice gain", calibrated.join("/")))
+            }
+        }
+    }
 }
 
 fn frequency_button_rect(panel: f32, top: f32) -> Rectangle {
@@ -915,11 +1024,48 @@ fn audio_studio_self_test() -> Result<(), Box<dyn Error>> {
     let mut runtime = ScriptRuntime::from_source(
         "fn update(input) { let n = 0; while n < 10 { n += 1; } #{ pose: \"auto\" } }",
     )?;
-    runtime.update(ScriptInput::default())?;
+    check_script_frames(&mut runtime)?;
     println!(
-        "Selenite mic_freq Microphone Suite self-test: OK (A4 {:.2} Hz, WAV, theory, render, analysis)",
+        "Selenite mic_freq Microphone Suite self-test: OK (A4 {:.2} Hz, WAV, theory, render, analysis, scripting)",
         signal.fundamental_hz.unwrap_or(0.0)
     );
+    Ok(())
+}
+
+fn check_script_frames(runtime: &mut ScriptRuntime) -> Result<(), String> {
+    let defaults = Settings::default();
+    for (frame, (pitch_hz, pose, db, muted)) in [
+        (None, AvatarState::Idle, -90.0, false),
+        (Some(110.0), AvatarState::Talking, -32.0, false),
+        (Some(220.0), AvatarState::Talking, -28.0, false),
+        (Some(440.0), AvatarState::Loud, -6.0, false),
+        (None, AvatarState::Idle, -180.0, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let band = VoiceBand::from_frequency(pitch_hz);
+        runtime
+            .update(ScriptInput {
+                frame: frame as u64,
+                time: frame as f32 / 60.0,
+                dt: 1.0 / 60.0,
+                db,
+                adjusted_db: db,
+                pitch_hz,
+                band,
+                pose,
+                muted,
+                gate_db: defaults.gate_db,
+                loud_delta_db: defaults.loud_delta_db,
+            })
+            .map_err(|error| {
+                format!(
+                    "frame {frame}, band {}, muted {muted}: {error}",
+                    band.cli_name()
+                )
+            })?;
+    }
     Ok(())
 }
 
@@ -951,7 +1097,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if let Some(path) = options.check_script.as_ref() {
         let mut runtime = ScriptRuntime::load(path)?;
-        runtime.update(ScriptInput::default())?;
+        check_script_frames(&mut runtime)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
         println!("mic_freq script OK: {}", path.display());
         return Ok(());
     }
@@ -1029,7 +1176,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut capture = options.capture;
     let mut muted = false;
     let mut forced: Option<AvatarState> = None;
-    let mut calibration: Option<(f32, Option<f32>)> = None;
+    let mut calibration: Option<Calibration> = None;
+    let mut calibration_status: Option<String> = None;
     let mut save_delay: Option<f32> = None;
     let mut active_slider = None;
     let mut samples = Vec::with_capacity(MIC_CAPACITY);
@@ -1043,6 +1191,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut analysis_delay = 0.0;
     let mut pitch_delay = 0.0;
     let mut voice_pitch = None;
+    let mut voice_pitch_tracker = VoicePitchTracker::default();
+    let mut fresh_since_pitch = false;
+    let mut input_stale_elapsed = 0.0_f32;
     let mut analysis_visible = true;
     let mut presets = PresetMenu::default();
     let mut help = HelpTab::default();
@@ -1197,15 +1348,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 settings.gate_db = (settings.gate_db - 2.0).max(studio::GATE_MIN_DB);
                 changed = true;
             }
-            for (index, top) in [246.0, 306.0, 354.0, 402.0, 450.0, 504.0, 557.0]
+            for (index, top) in [246.0, 306.0, 354.0, 402.0, 450.0, 504.0, 504.0, 557.0]
                 .into_iter()
                 .enumerate()
             {
-                let bounds = if (1..=3).contains(&index) {
-                    frequency_slider_rect(panel, top)
-                } else {
-                    control_rect(panel, top)
-                };
+                let bounds = sidebar_slider_rect(panel, top, index);
                 if clicked && bounds.check_collision_point_rec(mouse) {
                     active_slider = Some(index);
                 }
@@ -1235,11 +1382,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 active_slider = None;
             }
             if let Some(index) = active_slider {
-                let bounds = if (1..=3).contains(&index) {
-                    frequency_slider_rect(panel, 0.0)
-                } else {
-                    control_rect(panel, 0.0)
-                };
+                let bounds = sidebar_slider_rect(panel, 0.0, index);
                 let amount = slider_amount(bounds, mouse.x);
                 match index {
                     0 => {
@@ -1258,6 +1401,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                     5 => settings.bounce = amount * 2.0,
                     6 => settings.scale = 0.2 + amount * 0.8,
+                    7 => settings.extra_low_hold_seconds = amount,
                     _ => unreachable!(),
                 }
                 changed = true;
@@ -1270,6 +1414,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             if hit(831.0) {
+                if calibration.take().is_some() {
+                    calibration_status = Some("Calibration cancelled: microphone changed".into());
+                }
                 match MicCapture::devices() {
                     Ok(devices) => {
                         let next = settings
@@ -1307,14 +1454,32 @@ fn main() -> Result<(), Box<dyn Error>> {
                         }
                         voice = VoiceState::default();
                         voice_band_tracker.reset();
+                        voice_pitch_tracker.reset();
                         voice_pitch = None;
                         pitch_delay = 0.0;
+                        fresh_since_pitch = false;
+                        input_stale_elapsed = 0.0;
                     }
                     Err(failure) => error = Some(format!("Devices: {failure}")),
                 }
             }
-            if hit(871.0) && mic.as_ref().is_some_and(|mic| !mic.has_failed()) {
-                calibration = Some((0.0, None));
+            let noise_button = Rectangle::new(panel, 871.0, 145.0, 34.0);
+            let voice_button = Rectangle::new(panel + 153.0, 871.0, 145.0, 34.0);
+            if clicked
+                && (noise_button.check_collision_point_rec(mouse)
+                    || voice_button.check_collision_point_rec(mouse))
+            {
+                if mic.as_ref().is_some_and(|mic| !mic.has_failed()) {
+                    calibration = Some(if noise_button.check_collision_point_rec(mouse) {
+                        Calibration::noise()
+                    } else {
+                        Calibration::voice()
+                    });
+                    calibration_status = None;
+                    error = None;
+                } else {
+                    error = Some("Calibration needs a working microphone".into());
+                }
             }
             let mut reload = rl.is_key_pressed(KeyboardKey::KEY_R);
             let mut new_dir = None;
@@ -1363,17 +1528,51 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
+        if rhythm_samples.is_empty() {
+            input_stale_elapsed += dt.max(0.0);
+        } else {
+            input_stale_elapsed = 0.0;
+            fresh_since_pitch = true;
+        }
+        if input_stale_elapsed >= 0.3 {
+            samples.clear();
+            fresh_since_pitch = false;
+        }
+        if calibration.is_some() && mic.as_ref().is_none_or(MicCapture::has_failed) {
+            calibration = None;
+            error = Some("Calibration cancelled: microphone disconnected".into());
+        } else if calibration.is_some() && input_stale_elapsed >= 0.3 {
+            calibration = None;
+            error = Some("Calibration cancelled: microphone stopped providing audio".into());
+        }
         let level_samples = &samples[samples.len().saturating_sub(WINDOW_SAMPLES)..];
+        if samples.is_empty() {
+            voice_pitch = None;
+        }
         pitch_delay -= dt;
+        let mut new_pitch = None;
         if pitch_delay <= 0.0 {
-            let sample_rate = mic.as_ref().map_or(44_100.0, |input| input.sample_rate);
-            match analysis::try_voice_pitch(&samples, sample_rate) {
-                Ok(pitch) => voice_pitch = pitch,
-                Err(failure) => {
-                    voice_pitch = None;
-                    error = Some(format!("Voice pitch analysis: {failure}"));
+            if muted || samples.is_empty() {
+                voice_pitch_tracker.reset();
+                voice_pitch = None;
+                new_pitch = None;
+            } else {
+                let sample_rate = mic.as_ref().map_or(44_100.0, |input| input.sample_rate);
+                match analysis::try_voice_pitch(&samples, sample_rate) {
+                    Ok(pitch) => {
+                        voice_pitch = voice_pitch_tracker.update(pitch, dt);
+                        if fresh_since_pitch {
+                            new_pitch = voice_pitch.map(Some);
+                        }
+                    }
+                    Err(failure) => {
+                        voice_pitch = None;
+                        voice_pitch_tracker.reset();
+                        error = Some(format!("Voice pitch analysis: {failure}"));
+                    }
                 }
             }
+            fresh_since_pitch = false;
             pitch_delay = 0.05;
         }
         analysis_delay -= dt;
@@ -1383,19 +1582,23 @@ fn main() -> Result<(), Box<dyn Error>> {
             analysis_delay = 0.1;
         }
         let db = voice::amplitude_to_db(voice::rms(level_samples));
-        if let Some((elapsed, peak)) = calibration.as_mut() {
-            *elapsed += dt;
-            if !samples.is_empty() {
-                *peak = Some(peak.map_or(db, |previous| previous.max(db)));
-            }
-            if *elapsed >= 3.0 {
-                if let Some(peak) = *peak {
-                    settings.gate_db = calibrated_gate(peak);
-                    changed = true;
-                } else {
-                    error = Some("Noise gate calibration failed: no microphone samples".into());
+        if let Some(running) = calibration.as_mut() {
+            let fresh_seconds = mic
+                .as_ref()
+                .map_or(0.0, |input| rhythm_samples.len() as f32 / input.sample_rate);
+            if running.observe(dt, fresh_seconds, db, new_pitch, settings.gate_db) {
+                match calibration
+                    .take()
+                    .expect("calibration is running")
+                    .finish(&mut settings)
+                {
+                    Ok(message) => {
+                        calibration_status = Some(message);
+                        error = None;
+                        changed = true;
+                    }
+                    Err(message) => error = Some(message),
                 }
-                calibration = None;
             }
         }
         let pitch = if muted || samples.is_empty() {
@@ -1404,7 +1607,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         } else {
             voice_pitch
         };
-        let voice_band = voice_band_tracker.update(pitch, dt);
+        voice_band_tracker.extra_low_hold_seconds = settings.extra_low_hold_seconds;
+        let voice_band = voice_band_tracker.update_for_state(pitch, dt, voice.current());
         let voice_gain = voice_band.gain_db(
             settings.low_voice_gain_db,
             settings.mid_voice_gain_db,
@@ -1573,8 +1777,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             d.draw_text(
                 &format!(
-                    "Input  {db:.0} dBFS  ·  Pitch  {}",
-                    voice_pitch.map_or("—".to_owned(), |frequency| format!("{frequency:.0} Hz"))
+                    "In {db:.0} dB  ·  {}",
+                    match voice_band {
+                        VoiceBand::Low => "Listening · Low".to_owned(),
+                        VoiceBand::Mid => "Listening · Mid".to_owned(),
+                        VoiceBand::High => "Listening · High".to_owned(),
+                        VoiceBand::Unknown => "Listening".to_owned(),
+                    }
                 ),
                 panel as i32,
                 180,
@@ -1625,17 +1834,38 @@ fn main() -> Result<(), Box<dyn Error>> {
                     settings.bounce / 2.0,
                 ),
                 (
-                    557.0,
-                    format!("Avatar size  {:.0}%", settings.scale * 100.0),
+                    504.0,
+                    format!("Size  {:.0}%", settings.scale * 100.0),
                     (settings.scale - 0.2) / 0.8,
+                ),
+                (
+                    557.0,
+                    format!(
+                        "Extra Low hold  +{:.0} ms",
+                        settings.extra_low_hold_seconds * 1000.0
+                    ),
+                    settings.extra_low_hold_seconds,
                 ),
             ]
             .into_iter()
             .enumerate()
             {
-                d.draw_text(&label, panel as i32, top as i32 - 22, 18, Color::LIGHTGRAY);
+                let selected_band =
+                    (1..=3).contains(&index) && voice_band == VoiceBand::ALL[index - 1];
+                let bounds = sidebar_slider_rect(panel, top, index);
+                d.draw_text(
+                    &label,
+                    bounds.x as i32,
+                    top as i32 - 22,
+                    18,
+                    if selected_band {
+                        Color::GREEN
+                    } else {
+                        Color::LIGHTGRAY
+                    },
+                );
                 if (1..=3).contains(&index) {
-                    slider(&mut d, frequency_slider_rect(panel, top), amount);
+                    slider(&mut d, bounds, amount);
                     button(
                         &mut d,
                         frequency_button_rect(panel, top),
@@ -1644,8 +1874,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                         mouse,
                     );
                 } else {
-                    slider(&mut d, control_rect(panel, top), amount);
+                    slider(&mut d, bounds, amount);
                 }
+            }
+            if settings.loud_delta_db >= 72.0 {
+                d.draw_text(
+                    "High threshold may be unreachable",
+                    panel as i32,
+                    466,
+                    14,
+                    Color::GOLD,
+                );
             }
             toggle(&mut d, control_rect(panel, 605.0), "Mute microphone", muted);
             toggle(
@@ -1680,15 +1919,30 @@ fn main() -> Result<(), Box<dyn Error>> {
                 false,
                 mouse,
             );
+            let noise_label = match &calibration {
+                Some(Calibration::Noise { elapsed, .. }) => {
+                    format!("Quiet: {:.0}s", (3.0 - elapsed).max(0.0).ceil())
+                }
+                _ => "Noise setup".into(),
+            };
+            let voice_label = match &calibration {
+                Some(Calibration::Voice { elapsed, .. }) => {
+                    format!("Speak: {:.0}s", (5.0 - elapsed).max(0.0).ceil())
+                }
+                _ => "Voice setup".into(),
+            };
             button(
                 &mut d,
-                control_rect(panel, 871.0),
-                if calibration.is_some() {
-                    "Measuring room noise..."
-                } else {
-                    "Calibrate noise gate"
-                },
-                calibration.is_some(),
+                Rectangle::new(panel, 871.0, 145.0, 34.0),
+                &noise_label,
+                matches!(calibration, Some(Calibration::Noise { .. })),
+                mouse,
+            );
+            button(
+                &mut d,
+                Rectangle::new(panel + 153.0, 871.0, 145.0, 34.0),
+                &voice_label,
+                matches!(calibration, Some(Calibration::Voice { .. })),
                 mouse,
             );
             button(&mut d, analysis_button, "Analyzer", analysis_visible, mouse);
@@ -1716,6 +1970,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                         Color::RED,
                     );
                 }
+            } else if let Some(message) = &calibration_status {
+                d.draw_text(message, 16, (h / ui) as i32 - 32, 18, Color::GREEN);
             }
             presets.draw(
                 &mut d,
@@ -1786,10 +2042,88 @@ mod tests {
     }
 
     #[test]
+    fn voice_calibration_only_changes_bands_with_sustained_fresh_pitch() {
+        let mut settings = Settings::default();
+        settings.low_voice_gain_db = 5.0;
+        settings.high_voice_gain_db = -4.0;
+        let mut calibration = Calibration::voice();
+        for _ in 0..6 {
+            calibration.observe(0.05, 0.0, -40.0, Some(Some(220.0)), settings.gate_db);
+        }
+        for _ in 0..10 {
+            calibration.observe(0.05, 0.0, -30.0, None, settings.gate_db);
+            calibration.observe(0.05, 0.05, -50.0, Some(Some(120.0)), settings.gate_db);
+        }
+        assert_eq!(
+            calibration.finish(&mut settings).unwrap(),
+            "Calibrated Mid voice gain"
+        );
+        assert_eq!(settings.low_voice_gain_db, 5.0);
+        assert_eq!(settings.mid_voice_gain_db, 7.0);
+        assert_eq!(settings.high_voice_gain_db, -4.0);
+    }
+
+    #[test]
+    fn voice_calibration_limits_gain_and_leaves_unobserved_bands_alone() {
+        let mut settings = Settings::default();
+        let mut calibration = Calibration::voice();
+        for _ in 0..6 {
+            calibration.observe(0.05, 0.05, -2.0, Some(Some(400.0)), settings.gate_db);
+        }
+        calibration.finish(&mut settings).unwrap();
+        assert_eq!(settings.high_voice_gain_db, -18.0);
+        assert_eq!(settings.low_voice_gain_db, 0.0);
+        assert_eq!(settings.mid_voice_gain_db, 0.0);
+    }
+
+    #[test]
+    fn calibrations_reject_missing_audio_and_leave_settings_unchanged() {
+        let mut settings = Settings::default();
+        let mut noise = Calibration::noise();
+        assert!(noise.observe(3.0, 0.0, -60.0, None, settings.gate_db));
+        assert!(noise.finish(&mut settings).is_err());
+        assert_eq!(settings.gate_db, -45.0);
+
+        let mut voice = Calibration::voice();
+        assert!(voice.observe(5.0, 0.0, -30.0, None, settings.gate_db));
+        assert!(voice.finish(&mut settings).is_err());
+        assert_eq!(settings.high_voice_gain_db, 0.0);
+
+        let mut noise = Calibration::noise();
+        noise.observe(1.0, 1.0, -70.0, None, settings.gate_db);
+        assert!(noise.observe(2.0, 2.0, -65.0, None, settings.gate_db));
+        noise.finish(&mut settings).unwrap();
+        assert_eq!(settings.gate_db, -59.0);
+    }
+
+    #[test]
+    fn low_loud_prefers_band_art_and_falls_back_to_global_loud() {
+        let mut images = AvatarImages {
+            base: AvatarImageSet {
+                poses: ["idle", "talk", "loud"],
+                blinks: [None, None, Some("loud blink")],
+            },
+            frequencies: std::array::from_fn(|_| FrequencyImageSet {
+                poses: [None; 3],
+                blinks: [None; 3],
+            }),
+        };
+        let low_loud = |images: &AvatarImages<&'static str>| {
+            [false, true].map(|closed| *images.texture(VoiceBand::Low, AvatarState::Loud, closed))
+        };
+        assert_eq!(low_loud(&images), ["loud", "loud blink"]);
+        images.frequencies[0].poses[2] = Some("low loud");
+        assert_eq!(low_loud(&images), ["low loud", "low loud"]);
+        images.frequencies[0].blinks[2] = Some("low loud blink");
+        assert_eq!(low_loud(&images), ["low loud", "low loud blink"]);
+    }
+
+    #[test]
     fn live_voice_switches_bands_and_returns_to_global_when_quiet() {
         let sample_rate = 96_000.0;
         let mut tracker = VoiceBandTracker::default();
         let mut voice = VoiceState::default();
+        let mut previous_band = VoiceBand::Unknown;
         for (frequency, expected) in [
             (100.0, VoiceBand::Low),
             (220.0, VoiceBand::Mid),
@@ -1802,14 +2136,29 @@ mod tests {
                 })
                 .collect();
             let pitch = analysis::try_voice_pitch(&samples, sample_rate).unwrap();
-            for _ in 0..10 {
-                let band = tracker.update(pitch, 0.05);
+            for frame in 0..10 {
+                let band = tracker.update_for_state(pitch, 0.05, voice.current());
                 let state = voice.update(
                     voice::amplitude_to_db(voice::rms(&samples)) + band.gain_db(3.0, -2.0, 5.0),
                     0.05,
                 );
-                assert_eq!(tracker.active_for_state(state, false), expected);
+                let active = tracker.active_for_state(state, false);
+                let expected_at_frame = if frame < 5 {
+                    if previous_band == VoiceBand::Unknown {
+                        expected
+                    } else {
+                        previous_band
+                    }
+                } else {
+                    expected
+                };
+                assert_eq!(
+                    active, expected_at_frame,
+                    "frequency {frequency}, frame {frame}, pose {:?}",
+                    state
+                );
             }
+            previous_band = expected;
         }
         for _ in 0..20 {
             tracker.update(None, 0.05);
@@ -1820,6 +2169,31 @@ mod tests {
             tracker.active_for_state(AvatarState::Idle, false),
             VoiceBand::Unknown
         );
+    }
+
+    #[test]
+    fn live_low_mid_and_high_gains_apply_with_rumble() {
+        let sample_rate = 48_000.0;
+        for (frequency, expected, gain) in [
+            (100.0, VoiceBand::Low, -18.0),
+            (220.0, VoiceBand::Mid, 6.0),
+            (400.0, VoiceBand::High, 12.0),
+        ] {
+            let samples: Vec<f32> = (0..(sample_rate * VOICE_WINDOW_SECONDS) as usize)
+                .map(|index| {
+                    let time = index as f32 / sample_rate;
+                    let phase = std::f32::consts::TAU * frequency * time;
+                    0.02 * phase.sin()
+                        + 0.01 * (2.0 * phase).sin()
+                        + 0.01 * (std::f32::consts::TAU * 60.0 * time).sin()
+                })
+                .collect();
+            let pitch = analysis::try_voice_pitch(&samples, sample_rate).unwrap();
+            let mut tracker = VoiceBandTracker::default();
+            let band = tracker.update(pitch, 0.05);
+            assert_eq!(band, expected);
+            assert_eq!(band.gain_db(-18.0, 6.0, 12.0), gain);
+        }
     }
 
     #[test]

@@ -185,9 +185,9 @@ impl ToolbarAction {
             Self::PaExport => help::PA_EXPORT_TIP,
             Self::PaImport => help::PA_IMPORT_TIP,
             Self::OpenInventory => "Open a separate window listing every file across all nested grids.",
-            Self::Items => "This grid's game inventory (B): named items with counts and metadata, shared with Ruby as Selenite.grid.inventory.",
+            Self::Items => "Show and manage every item in the current grid, including stacked files and nested grids.",
             Self::StackItems => "Manage the selected cell's stacked items: bring to top, open, remove, paste or unstack.",
-            Self::AssetInventory => "Manage this grid's assets. Drop multiple files onto a row to stack them, or onto blank inventory space to create a new asset cell.",
+            Self::AssetInventory => "This grid's named game inventory (B): counts and metadata, shared with Ruby as Selenite.grid.inventory.",
             Self::GridFolder => "Open this grid's own folder in your file manager (O). Every grid gets a folder when first used; files added to the grid are copied into its assets/ subfolder, along with pasted images and downloads.",
             Self::Console => "Toggle the embedded Ruby console (` key). Type Selenite.help for the API.",
             Self::Terminal => "Open Terminal, Selenite's raylib-rendered terminal with independent shell tabs, scrollback and clipboard support. Commands run with your normal user permissions.",
@@ -381,7 +381,7 @@ impl MenuItem {
             Self::Unstack => "Unstack into free cells",
             Self::StackSelectionHere => "Stack selection here",
             Self::StackItems => "Manage stack items",
-            Self::Items => "Grid inventory… (B)",
+            Self::Items => "Grid items…",
             Self::GridFolder => "Open grid folder (O)",
             Self::GridTerminal => "Terminal in grid folder",
             Self::GridNotes => "Grid notes",
@@ -3674,7 +3674,7 @@ impl App {
                 spawn_mode(Mode::Inventory, Some(self.json_path.clone()))
             }
             ToolbarAction::Items => {
-                self.open_item_panel();
+                self.open_asset_panel();
                 Ok(())
             }
             ToolbarAction::StackItems => {
@@ -3682,7 +3682,7 @@ impl App {
                 Ok(())
             }
             ToolbarAction::AssetInventory => {
-                self.open_asset_panel();
+                self.open_item_panel();
                 Ok(())
             }
             ToolbarAction::GridFolder => {
@@ -4886,7 +4886,10 @@ impl App {
                 app.stack_selection_onto((col, row))
             }),
             MenuItem::Items => {
-                self.open_item_panel();
+                if lock(&self.grid).grid_in(col, row).is_some() {
+                    self.enter_child_grid_inward()?;
+                }
+                self.open_asset_panel();
                 Ok(())
             }
             MenuItem::StackItems => {
@@ -6774,12 +6777,12 @@ impl App {
                         cfg!(feature = "scripting"),
                     ),
                     ("File List".to_owned(), ToolbarAction::OpenInventory, true),
+                    ("Items".to_owned(), ToolbarAction::Items, true),
                     (
-                        "Asset Inventory".to_owned(),
+                        "Inventory".to_owned(),
                         ToolbarAction::AssetInventory,
                         true,
                     ),
-                    ("Items".to_owned(), ToolbarAction::Items, true),
                     (
                         "Stack Items".to_owned(),
                         ToolbarAction::StackItems,
@@ -9060,6 +9063,24 @@ mod tests {
         assert_eq!(lock(&app.grid).stack_len(0, 0), 2);
         assert!(lock(&app.grid).grid_in(0, 0).is_some());
         assert_eq!(app.stack_panel.as_ref().unwrap().pending_remove, None);
+    }
+
+    #[test]
+    fn items_action_opens_highlighted_grid_contents() {
+        let path = env::temp_dir().join(format!(
+            "selenite-highlighted-grid-items-{}.json",
+            std::process::id()
+        ));
+        let mut app = App::new(Mode::Main, path.clone()).unwrap();
+        let nested = lock(&app.grid).push_grid(4, 2);
+        app.selected = Some((4, 2));
+
+        app.perform_menu_item(MenuItem::Items, (4, 2)).unwrap();
+        assert!(Arc::ptr_eq(&app.grid, &nested));
+        assert!(app.item_panel.is_none());
+        assert!(app.asset_panel.is_some());
+
+        let _ = fs::remove_file(path);
     }
 
     #[test]

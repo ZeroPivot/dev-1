@@ -37,6 +37,7 @@ pub struct Settings {
     pub gate_db: f32,
     pub loud_delta_db: f32,
     pub low_voice_gain_db: f32,
+    pub extra_low_hold_seconds: f32,
     pub mid_voice_gain_db: f32,
     pub high_voice_gain_db: f32,
     pub bounce: f32,
@@ -57,6 +58,7 @@ impl Default for Settings {
             gate_db: -45.0,
             loud_delta_db: 24.0,
             low_voice_gain_db: 0.0,
+            extra_low_hold_seconds: 0.0,
             mid_voice_gain_db: 0.0,
             high_voice_gain_db: 0.0,
             bounce: 1.0,
@@ -88,6 +90,8 @@ impl Settings {
             24.0,
         );
         settings.low_voice_gain_db = finite_clamp(settings.low_voice_gain_db, -18.0, 18.0, 0.0);
+        settings.extra_low_hold_seconds =
+            finite_clamp(settings.extra_low_hold_seconds, 0.0, 1.0, 0.0);
         settings.mid_voice_gain_db = finite_clamp(settings.mid_voice_gain_db, -18.0, 18.0, 0.0);
         settings.high_voice_gain_db = finite_clamp(settings.high_voice_gain_db, -18.0, 18.0, 0.0);
         settings.bounce = finite_clamp(settings.bounce, 0.0, 2.0, 1.0);

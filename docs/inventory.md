@@ -38,6 +38,10 @@ every stack operation.
 
 ## The inventory panel
 
+The **Items** toolbar button opens a live manager for the current grid's
+actual cells and stack contents. When used from a nested grid's cell menu, it
+opens that grid and immediately shows its contents.
+
 The separate File List window includes a Missing filter (M) for broken file
 links across nested grids. Refresh rechecks links after files move or return.
 Its Scale and Suite controls expose shared F9/F8 menus.
@@ -53,8 +57,8 @@ Desktop shortcut for workspace saves the current profile/grid before linking it.
 Suite > Desktop Shortcuts creates individual tool, project and grid launchers,
 or all available suite tools at once. Personal launchers are never overwritten.
 
-Press **B**, click the **Items** toolbar button, or right-click → **Grid
-inventory…**. The panel lists the current grid's items, each with **+**,
+Press **B**, click the **Inventory** toolbar button, or right-click → **Grid
+inventory…**. The panel lists the current grid's named game items, each with **+**,
 **−** and delete buttons and a metadata summary. Type commands in the entry
 field and press Enter (or **Add**):
 

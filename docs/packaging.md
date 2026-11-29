@@ -63,7 +63,7 @@ dist/
   docs/
   examples/
   licenses/
-selenite-19.0.0-rc.1-portable.tar.gz
+selenite-20.0.0-rc.1-portable.tar.gz
 ```
 
 `./package.sh` builds Selenite with embedded Ruby support (`scripting`) and the
@@ -93,7 +93,7 @@ there is no Cargo build step, source checkout or shell launcher required:
 
 ```sh
 mkdir selenite-suite
-tar -xzf selenite-19.0.0-rc.1-portable.tar.gz -C selenite-suite
+tar -xzf selenite-20.0.0-rc.1-portable.tar.gz -C selenite-suite
 ./selenite-suite/selenite
 ./selenite-suite/selenite --ide
 ./selenite-suite/mic_freq/mic_freq --capture
@@ -103,7 +103,7 @@ tar -xzf selenite-19.0.0-rc.1-portable.tar.gz -C selenite-suite
 
 `distribute.sh` copies the full archive into `$HOME` and extracts it into
 `$HOME/selenite-VERSION` by default, such as
-`/home/aylon-ayrlon/selenite-19.0.0-rc.1`. It requires Python 3.11 with safe tar
+`/home/aylon-ayrlon/selenite-20.0.0-rc.1`. It requires Python 3.11 with safe tar
 extraction support (Python 3.12+ recommended), but not Cargo to use an existing
 archive. Build first as your normal user:
 
@@ -117,7 +117,7 @@ The default destination uses your writable home directory and normally does not
 require elevated permissions. You can choose another installation directory:
 
 ```sh
-./distribute.sh --destination "$HOME/selenite-19.0.0-rc.1"
+./distribute.sh --destination "$HOME/selenite-20.0.0-rc.1"
 ```
 
 **Updates replace package files in place.** Existing files at package paths are
@@ -168,7 +168,7 @@ dist-game/
   docs/
   examples/games/
   licenses/
-selenite-game-19.0.0-rc.1-portable.tar.gz
+selenite-game-20.0.0-rc.1-portable.tar.gz
 ```
 
 The game-only bundle intentionally does **not** include the organizer, IDE or
@@ -298,8 +298,8 @@ working OpenGL, Pillow, and, for native organizer tests, `cc` and X11 developmen
 headers. They open temporary windows and close them automatically:
 
 ```sh
-  python3 tests/game_runtime_smoke.py --archive selenite-19.0.0-rc.1-portable.tar.gz \
-  --graphics --artifacts test-artifacts/integration-19.0.0-rc.1
+  python3 tests/game_runtime_smoke.py --archive selenite-20.0.0-rc.1-portable.tar.gz \
+  --graphics --artifacts test-artifacts/integration-20.0.0-rc.1
 python3 tests/game_runtime_smoke.py --graphics
 python3 tests/network_runtime_smoke.py --graphics
 ```

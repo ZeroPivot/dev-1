@@ -64,7 +64,11 @@ fn scripts_validate_headlessly_and_report_invalid_programs() {
         "#,
     )
     .unwrap();
-    std::fs::write(&invalid, "fn update(input) { #{ surprise: 1 } }").unwrap();
+    std::fs::write(
+        &invalid,
+        r#"fn update(input) { if input.band == "low" { #{ surprise: 1 } } else { #{} } }"#,
+    )
+    .unwrap();
     let check = |path: &PathBuf| {
         Command::new(env!("CARGO_BIN_EXE_mic_freq"))
             .arg("--check-script")
@@ -83,6 +87,7 @@ fn scripts_validate_headlessly_and_report_invalid_programs() {
     let failed = check(&invalid);
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("unknown field"));
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("band low"));
     std::fs::remove_dir_all(directory).unwrap();
 }
 

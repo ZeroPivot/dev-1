@@ -118,7 +118,7 @@ pub fn try_analyze_samples(samples: &[f32], sample_rate: f32) -> Result<Analysis
         return Ok(result);
     }
 
-    let (frequency, pitch_confidence) = yin_pitch(samples, sample_rate);
+    let (frequency, pitch_confidence) = yin_pitch(samples, sample_rate, false);
     if let Some(frequency) = frequency {
         result.fundamental_hz = Some(frequency);
         result.confidence = pitch_confidence;
@@ -218,16 +218,33 @@ pub fn try_voice_pitch(samples: &[f32], sample_rate: f32) -> Result<Option<f32>,
     for chunk in samples.chunks_exact(factor) {
         downsampled.push(chunk.iter().sum::<f32>() / factor as f32);
     }
-    let mean = downsampled.iter().sum::<f32>() / downsampled.len().max(1) as f32;
-    let power = downsampled
-        .iter()
-        .map(|sample| (sample - mean).powi(2))
-        .sum::<f32>()
-        / downsampled.len().max(1) as f32;
-    if power.sqrt() < MIN_RMS {
+    if downsampled.len() < 64 {
         return Ok(None);
     }
-    Ok(yin_pitch(&downsampled, sample_rate / factor as f32).0)
+    let rate = sample_rate / factor as f32;
+    let mean = downsampled.iter().sum::<f32>() / downsampled.len() as f32;
+    for sample in &mut downsampled {
+        *sample -= mean;
+    }
+    // Keep real low voices intact. This cutoff is below the supported 50 Hz
+    // voice range while still rejecting the slowest subsonic components.
+    let alpha = 1.0 / (1.0 + std::f32::consts::TAU * 45.0 / rate);
+    for _ in 0..3 {
+        let mut previous_input = 0.0;
+        let mut previous_output = 0.0;
+        for sample in &mut downsampled {
+            let input = *sample;
+            previous_output = alpha * (previous_output + input - previous_input);
+            previous_input = input;
+            *sample = previous_output;
+        }
+    }
+    let mut frame = downsampled;
+    if frame.len() > 1_024 {
+        frame.drain(..frame.len() - 1_024);
+    }
+    let (frequency, confidence) = yin_pitch(&frame, rate, true);
+    Ok(frequency.filter(|_| confidence >= 0.55))
 }
 
 pub const SPECTRUM_BANDS_HZ: [f32; 9] = [
@@ -268,7 +285,7 @@ pub fn try_frequency_spectrum(
     Ok(levels)
 }
 
-fn yin_pitch(samples: &[f32], sample_rate: f32) -> (Option<f32>, f32) {
+fn yin_pitch(samples: &[f32], sample_rate: f32, check_voice_octave: bool) -> (Option<f32>, f32) {
     if sample_rate <= MIN_PITCH_HZ || samples.len() < 64 {
         return (None, 0.0);
     }
@@ -319,9 +336,25 @@ fn yin_pitch(samples: &[f32], sample_rate: f32) -> (Option<f32>, f32) {
             .min_by(|left, right| difference[*left].total_cmp(&difference[*right]))
             .filter(|best| difference[*best] < 0.35)
     });
-    let Some(lag) = lag else {
+    let Some(mut lag) = lag else {
         return (None, 0.0);
     };
+    // A strong second harmonic can make the half-period pass YIN's first
+    // minimum test. Prefer the full voice period only for a clearly better fit.
+    let mid_octave_lags =
+        (sample_rate / 320.0).floor() as usize..=(sample_rate / 160.0).ceil() as usize;
+    if check_voice_octave && lag * 2 <= max_lag && mid_octave_lags.contains(&lag) {
+        let twice = lag * 2;
+        if let Some(full) = (twice - 1..=(twice + 1).min(max_lag))
+            .min_by(|&a, &b| difference[a].total_cmp(&difference[b]))
+            .filter(|&full| {
+                difference[full] + 0.02 < difference[lag]
+                    && difference[full] < 0.5 * difference[lag]
+            })
+        {
+            lag = full;
+        }
+    }
     let left = difference[lag.saturating_sub(1)];
     let center = difference[lag];
     let right = difference[(lag + 1).min(max_lag)];
@@ -638,7 +671,7 @@ mod tests {
     #[test]
     fn voice_pitch_handles_high_sample_rates_and_voice_harmonics() {
         for sample_rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
-            for frequency in [80.0, 120.0, 220.0, 440.0] {
+            for frequency in [60.0, 80.0, 120.0, 220.0, 440.0] {
                 let samples: Vec<f32> = (0..(sample_rate * 0.08) as usize)
                     .map(|index| {
                         let phase = std::f32::consts::TAU * frequency * index as f32 / sample_rate;
@@ -660,6 +693,64 @@ mod tests {
             try_voice_pitch(&[f32::NAN], 48_000.0),
             Err(AnalysisError::NonFiniteSample)
         );
+    }
+
+    #[test]
+    fn voice_pitch_rejects_rumble_without_losing_low_voices() {
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
+            for frequency in [80.0, 120.0, 220.0, 400.0] {
+                let samples: Vec<f32> = (0..(sample_rate * 0.08) as usize)
+                    .map(|index| {
+                        let time = index as f32 / sample_rate;
+                        let phase = std::f32::consts::TAU * frequency * time;
+                        0.25 * phase.sin()
+                            + 0.125 * (2.0 * phase).sin()
+                            + 0.125 * (std::f32::consts::TAU * 60.0 * time).sin()
+                    })
+                    .collect();
+                let detected = try_voice_pitch(&samples, sample_rate).unwrap().unwrap();
+                assert!(
+                    (detected - frequency).abs() < 3.0,
+                    "{sample_rate} Hz input: expected {frequency} Hz, got {detected} Hz"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn voice_pitch_prefers_fundamental_over_a_strong_second_harmonic() {
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
+            for frequency in [80.0, 100.0, 120.0, 140.0] {
+                let samples: Vec<f32> = (0..(sample_rate * 0.08) as usize)
+                    .map(|index| {
+                        let time = index as f32 / sample_rate;
+                        let phase = std::f32::consts::TAU * frequency * time;
+                        0.10 * phase.sin() + 0.5 * (2.0 * phase).sin() + 0.04 * (3.0 * phase).sin()
+                    })
+                    .collect();
+                let detected = try_voice_pitch(&samples, sample_rate).unwrap().unwrap();
+                assert!(
+                    (detected - frequency).abs() < 3.0,
+                    "{sample_rate} Hz input at {frequency} Hz, got {detected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn voice_pitch_rejects_broadband_noise() {
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut state = 0x1234_5678_u32;
+            let samples: Vec<f32> = (0..(sample_rate * 0.08) as usize)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    ((state & 0xffff) as f32 / 32767.5 - 1.0) * 0.25
+                })
+                .collect();
+            assert_eq!(try_voice_pitch(&samples, sample_rate).unwrap(), None);
+        }
     }
 
     #[test]

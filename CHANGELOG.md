@@ -1,5 +1,36 @@
 # Changelog
 
+## mic_freq 6.0.0 (2026-11-29)
+
+- Rhai scripts can return `band: "auto"` to follow live pitch again, or
+  `"global"` to bypass band artwork. External imports and incorrectly shaped
+  update functions are rejected at load time.
+- `--check-script` exercises idle, Low, Mid, High and muted inputs and reports
+  which sample failed without opening a microphone or display.
+- Low supports separate Loud artwork and its blink, with global Loud as a
+  fallback. Loud speech needs 180 ms of confirmation instead of 300 ms, and
+  short dips between syllables no longer immediately discard progress. The
+  **Extra Low hold** slider controls how long a new pitch must persist before
+  leaving Low, without changing Mid or High artwork.
+
+## 20.0.0-rc.1 (2026-11-27)
+
+### Added
+
+- Grid cells can hold stacks of files and nested grids. Dropping, pasting,
+  dragging or stacking from Ruby can place multiple items on one grid piece;
+  Tab cycles the visible top item and stack controls can inspect, extract,
+  remove or unstack individual items.
+- Every grid has an independent named-item inventory with quantities and JSON
+  metadata. The Items panel provides add, set, rename, remove, metadata and
+  clear operations, while Ruby exposes the inventory and stack APIs.
+
+### Changed
+
+- The save format is now `SAVE_VERSION = 3` for stacked cells and per-grid
+  inventories. Existing version 2 saves remain readable and are upgraded on
+  the next save.
+
 ## mic_freq 6.0.0-rc.1 (2026-11-23)
 
 - Embedded a sandboxed Rhai runtime, making the microphone suite computationally

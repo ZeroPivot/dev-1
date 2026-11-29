@@ -1,6 +1,6 @@
 # Selenite instruction manual
 
-For **Selenite 19.0.0-rc.1** as implemented in this checkout. This manual covers the desktop application, its command-line modes, local data, Ruby automation, plugins, games, Linux host/appliance support, and the Audio Studio companion. Some features require a build with Ruby scripting enabled. See the [IDE guide](ide.md), [project guide](projects.md), and [Linux appliance guide](linux-appliance.md).
+For **Selenite 20.0.0-rc.1** as implemented in this checkout. This manual covers the desktop application, its command-line modes, local data, Ruby automation, plugins, games, Linux host/appliance support, and the Audio Studio companion. Some features require a build with Ruby scripting enabled. See the [IDE guide](ide.md), [project guide](projects.md), and [Linux appliance guide](linux-appliance.md).
 
 ## Contents
 
@@ -349,12 +349,13 @@ Closing the window with its close button saves unsaved changes instead of losing
 
 ## 13. File Inventory window
 
-### Live per-grid Asset Inventory
+### Live per-grid Items manager
 
-Click **Asset Inventory** in the organizer to open a live modal for the current
+Click **Items** in the organizer to open a live modal for the current
 grid. Every stacked item is listed with its cell coordinates and stack position;
 child-grid containers appear, but their contents belong to their own grids.
-Enter a child grid and open Asset Inventory there to manage its assets.
+Enter a child grid and open **Items** there to manage its contents, or choose
+**Grid items…** from the grid cell's context menu.
 
 Drop multiple files onto an inventory row to stack all of them on that cell.
 Drop on blank space inside the panel to create a new stacked asset cell without
@@ -393,7 +394,7 @@ This list implementation has a **Refresh** toolbar, without the main grid's Find
 
 ## 14. Game-item inventories
 
-Every grid can hold named quantities and JSON metadata independently of its visible file cells. Press **B**, click **Items**, or choose **Grid inventory…** from the cell menu.
+Every grid can hold named quantities and JSON metadata independently of its visible file cells. Press **B** or click **Inventory**.
 
 The panel shows names, counts, metadata summaries, **+**, **−**, and delete buttons. Scroll for more items. Type into the entry field, then press **Enter** or **Add**:
 
@@ -516,7 +517,8 @@ Deleting cells does not garbage-collect asset files. Unreferenced copies may rem
 | Open / Run | Activate the selected top item |
 | PA Export / PA Import | Write/read the current-grid PA snapshot; requires scripting |
 | Inventory | Open the separate attached-file list |
-| Items | Open this grid's named-item inventory |
+| Items | Open and manage this grid's actual cells and stack contents |
+| Inventory | Open this grid's named-item inventory |
 | Grid Folder | Open this grid's assigned filesystem folder |
 | Undo / Redo | Navigate session edit history |
 | Find | Search the current save hierarchy |
