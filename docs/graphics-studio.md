@@ -66,6 +66,42 @@ shell, and missing tools are reported in the status bar:
   -c:v libx264 -crf 23 -pix_fmt yuv420p -c:a aac
 ```
 
+Make an MP4 from an audio track with `--audio-video`. If you omit cover paths,
+Selenite extracts the artwork embedded in the MP3 and uses it for the whole
+track. To replace it with a slideshow, supply image paths; a single image stays
+on screen for the whole track, while multiple images are shown for equal
+portions in the order listed. Images are fitted inside a 1920x1080 black canvas
+without stretching, and the audio is encoded as AAC:
+
+```sh
+./selenite --audio-video song.mp3 song.mp4
+./selenite --audio-video song.mp3 song.mp4 cover.jpg
+./selenite --audio-video song.mp3 song.mp4 cover-front.png cover-back.png
+```
+
+The command requires `ffmpeg` and `ffprobe`. It reports an error if no cover
+image is supplied and the MP3 has no embedded artwork. An existing output MP4
+is overwritten. Add the audio and covers to a Selenite grid first if you want
+to keep the source files organized alongside the generated video.
+
+To batch-convert every `.mp3` directly inside a directory, use the included
+shell script. It writes each MP4 beside its MP3 with the same base name,
+skips existing MP4s by default, and continues if an individual conversion
+fails:
+
+```sh
+./tools/audio-video-batch.sh "$HOME/Music"
+./tools/audio-video-batch.sh "$HOME/Music" --overwrite
+```
+
+The packaged script uses the adjacent Selenite executable. In a source
+checkout, it uses `selenite` from `PATH`; set `SELENITE_BIN` to select a
+particular build:
+
+```sh
+SELENITE_BIN="$PWD/target/release/selenite" ./tools/audio-video-batch.sh "$HOME/Music"
+```
+
 `package.sh` bundles the ffmpeg/ffprobe executables and the required libav/libsw
 runtime libraries into `dist/ffmpeg/bin` and `dist/lib`. Set
 `SELENITE_FFMPEG_BIN`, `SELENITE_FFPROBE_BIN`, and (optionally)

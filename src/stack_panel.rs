@@ -14,6 +14,7 @@ pub enum Action {
     Extract(usize),
     Select(usize),
     Open(usize),
+    Description(usize),
     Remove(usize),
     ConfirmRemove(usize),
     CancelRemove,

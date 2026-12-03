@@ -226,6 +226,108 @@ fn ffmpeg_helpers_work_when_ffmpeg_is_available() {
     assert_eq!(frames.len(), 1);
 }
 
+#[test]
+fn creates_mp4_cover_slideshow_from_audio_when_ffmpeg_is_available() {
+    if !ffmpeg_available() || !ffprobe_available() {
+        return;
+    }
+    use std::process::Command;
+
+    let dir = TestDir::new();
+    let audio = dir.join("song.mp3");
+    let generated = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-codec:a",
+            "libmp3lame",
+            "-q:a",
+            "9",
+        ])
+        .arg(&audio)
+        .status()
+        .unwrap();
+    assert!(generated.success());
+
+    let first_cover = dir.join("front.png");
+    let second_cover = dir.join("back.png");
+    save_image(&first_cover, 16, 10, [200, 30, 20, 255]);
+    save_image(&second_cover, 10, 16, [20, 30, 200, 255]);
+    let output = dir.join("song.mp4");
+    audio_to_video(
+        &audio,
+        &output,
+        &[first_cover.clone(), second_cover],
+    )
+    .unwrap();
+
+    let metadata = probe_video(&output).unwrap();
+    assert_eq!((metadata.width, metadata.height), (Some(1920), Some(1080)));
+    assert!(
+        metadata
+            .duration_seconds
+            .is_some_and(|duration| (0.9..=1.2).contains(&duration))
+    );
+    let audio_stream = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=codec_name",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(audio_stream.status.success());
+    assert_eq!(String::from_utf8_lossy(&audio_stream.stdout).trim(), "aac");
+
+    let embedded_audio = dir.join("embedded.mp3");
+    let tagged = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-i"])
+        .arg(&audio)
+        .arg("-i")
+        .arg(&first_cover)
+        .args([
+            "-map",
+            "0:a:0",
+            "-map",
+            "1:v:0",
+            "-c:a",
+            "copy",
+            "-c:v",
+            "copy",
+            "-id3v2_version",
+            "3",
+            "-metadata:s:v",
+            "title=Album cover",
+            "-metadata:s:v",
+            "comment=Cover (front)",
+            "-disposition:v:0",
+            "attached_pic",
+        ])
+        .arg(&embedded_audio)
+        .status()
+        .unwrap();
+    assert!(tagged.success());
+
+    let embedded_output = dir.join("embedded.mp4");
+    audio_to_video(&embedded_audio, &embedded_output, &[]).unwrap();
+    let embedded_metadata = probe_video(&embedded_output).unwrap();
+    assert_eq!(
+        (embedded_metadata.width, embedded_metadata.height),
+        (Some(1920), Some(1080))
+    );
+}
+
 #[cfg(feature = "native-video")]
 #[test]
 fn video_rs_probes_and_extracts_without_ffmpeg_commands() {

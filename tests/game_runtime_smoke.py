@@ -256,6 +256,10 @@ def main():
         assert package_info["capabilities"]["projects"] is True
         assert package_info["capabilities"]["native_raylib_functions"] == 600
         assert package_info["capabilities"]["ide"] == ("selenite" in expected_binaries)
+        batch_script = runtime / "audio-video-batch.sh"
+        assert batch_script.is_file() == ("selenite" in expected_binaries)
+        if batch_script.is_file():
+            assert os.access(batch_script, os.X_OK)
         assert (runtime / "run-ide.sh").is_file() == ("selenite" in expected_binaries)
         assert package_info["capabilities"]["mic_freq"] == ("selenite" in expected_binaries)
         assert package_info["capabilities"]["audio_composer"] == ("selenite" in expected_binaries)

@@ -297,6 +297,8 @@ In the **main grid**, activating an audio cell tries the built-in player and que
 
 The player bar provides previous, play/pause, next, stop, seeking, volume, shuffle, repeat, and a playlist. The playing cell is outlined in purple. Click a playlist entry to play it; right-click an audio cell and choose **Add to playlist** to queue more. The **Music / Hide Music** button changes the bar's visibility.
 
+Choose **Music Library** in the toolbar to load and play every supported audio item attached to the profile's root grid, including tracks in nested grids and stacked cells. This replaces the current playlist and opens the complete track list.
+
 | Key | Music action |
 | --- | --- |
 | Space | Play/pause; when idle, try this grid's audio |
@@ -530,6 +532,7 @@ Deleting cells does not garbage-collect asset files. Unreferenced copies may rem
 | Labels: On / Off | Toggle global cell labels |
 | Copy In: On / Off | Toggle copying existing files into managed assets |
 | Music / Hide Music | Toggle music-bar visibility |
+| Music Library | Load all supported songs from the profile's grids and open the playlist |
 | Plugins (n) | Manage plugins; count reflects enabled, successfully loaded plugins |
 | Help | Open built-in help |
 | Cancel DL (n) | Cancel pending transfers; appears while transfers run |
@@ -592,6 +595,7 @@ Examples use `selenite` on PATH. Substitute `./run.sh` in the portable bundle or
 | `selenite --inventory FILE.json` | Open attached-file Inventory; save must exist |
 | `selenite --script FILE.rb` | Run Ruby without a grid window against the last-used profile |
 | `selenite --game FILE.rb` | Run a Ruby game with access to last-used profile data |
+| `selenite --audio-video AUDIO.mp3 OUTPUT.mp4 [COVER_IMAGE ...]` | Use embedded art or create an MP4 cover slideshow; see the [Graphics Studio guide](graphics-studio.md#animation-and-video) |
 
 For `--script` and `--game`, put **one** target after the script:
 

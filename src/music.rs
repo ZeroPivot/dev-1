@@ -19,6 +19,7 @@ use std::{
 use raylib::{ffi, prelude::*};
 use serde::{Deserialize, Serialize};
 
+use crate::persistence::{CellKind, SavedGrid};
 use crate::ui;
 
 /// Extensions the built-in player decodes; other audio opens in the
@@ -30,6 +31,16 @@ pub fn is_playable(path: &Path) -> bool {
         .and_then(|ext| ext.to_str())
         .map(|ext| PLAYABLE.contains(&ext.to_ascii_lowercase().as_str()))
         .unwrap_or(false)
+}
+
+pub fn grid_tracks(root: &SavedGrid) -> Vec<PathBuf> {
+    root.collect_all_items("")
+        .into_iter()
+        .filter_map(|(_, _, _, kind, path)| match (kind, path) {
+            (CellKind::Audio, Some(path)) if is_playable(&path) => Some(path),
+            _ => None,
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1599,6 +1610,27 @@ mod tests {
         assert!(is_playable(Path::new("c.xm")));
         assert!(!is_playable(Path::new("d.m4a")));
         assert!(!is_playable(Path::new("noext")));
+    }
+
+    #[test]
+    fn grid_tracks_include_nested_and_stacked_audio_only() {
+        let mut root = SavedGrid::new();
+        root.push_files(0, 0, ["top.mp3", "cover.png", "below.ogg"]);
+        let nested = root.push_grid(1, 0);
+        nested
+            .lock()
+            .unwrap()
+            .push_file(-1, 2, PathBuf::from("nested.flac"));
+        root.push_file(2, 0, PathBuf::from("unsupported.m4a"));
+
+        assert_eq!(
+            grid_tracks(&root),
+            [
+                PathBuf::from("top.mp3"),
+                PathBuf::from("below.ogg"),
+                PathBuf::from("nested.flac"),
+            ]
+        );
     }
 
     #[test]

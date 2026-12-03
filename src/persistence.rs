@@ -143,6 +143,8 @@ pub struct CellContent {
     pub content: CellValue,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     labels_hidden: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    description: String,
 }
 
 impl From<CellValue> for CellContent {
@@ -150,6 +152,7 @@ impl From<CellValue> for CellContent {
         Self {
             content,
             labels_hidden: false,
+            description: String::new(),
         }
     }
 }
@@ -191,6 +194,10 @@ impl CellKind {
 }
 
 impl CellContent {
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
     pub fn from_path(path: PathBuf) -> Self {
         if SavedGrid::is_image_path(&path) {
             CellValue::Image(path).into()
@@ -231,6 +238,7 @@ impl CellContent {
     /// Equal label visibility plus value equality for files or identity for nested grids.
     pub fn same_as(&self, other: &CellContent) -> bool {
         self.labels_hidden == other.labels_hidden
+            && self.description == other.description
             && match (&self.content, &other.content) {
                 (CellValue::Image(a), CellValue::Image(b))
                 | (CellValue::File(a), CellValue::File(b)) => a == b,
@@ -518,6 +526,27 @@ impl SavedGrid {
         self.cells
             .get(&(col, row))
             .map_or(&[][..], |items| items.as_slice())
+    }
+
+    pub fn set_item_description(
+        &mut self,
+        col: i64,
+        row: i64,
+        index: usize,
+        description: String,
+    ) -> bool {
+        let Some(item) = self
+            .cells
+            .get_mut(&(col, row))
+            .and_then(|items| items.get_mut(index))
+        else {
+            return false;
+        };
+        if item.description == description {
+            return false;
+        }
+        item.description = description;
+        true
     }
 
     pub fn stack_len(&self, col: i64, row: i64) -> usize {
@@ -1103,6 +1132,30 @@ mod tests {
             serde_json::from_str(r#"[{"col":0,"row":0,"content":{"Image":"old.png"}}]"#).unwrap();
         assert!(old.labels_at(0, 0));
         assert_eq!(old.kind_at(0, 0), Some(CellKind::Image));
+    }
+
+    #[test]
+    fn object_descriptions_round_trip_for_each_stack_item() {
+        let mut grid: SavedGrid = serde_json::from_str(
+            r#"{"cells":[{"col":0,"row":0,"items":[{"Image":"top.png"},{"File":"under.txt"}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(grid.items_at(0, 0)[0].description(), "");
+        let before = grid.snapshot();
+        assert!(grid.set_item_description(0, 0, 0, "Top object".to_owned()));
+        assert!(!grid.same_cells(&before));
+        assert!(grid.set_item_description(0, 0, 1, "Under object\nSecond line".to_owned()));
+        assert!(!grid.set_item_description(0, 0, 0, "Top object".to_owned()));
+
+        let json = serde_json::to_value(&grid).unwrap();
+        assert_eq!(json["cells"][0]["items"][0]["description"], "Top object");
+        let mut loaded: SavedGrid = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.items_at(0, 0)[0].description(), "Top object");
+        assert_eq!(
+            loaded.items_at(0, 0)[1].description(),
+            "Under object\nSecond line"
+        );
+        assert!(!loaded.set_item_description(0, 0, 2, "missing".to_owned()));
     }
 
     #[test]

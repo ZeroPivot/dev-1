@@ -49,6 +49,7 @@ dist/
   run-game.sh               portable launcher for selenite-game
   run-ide.sh                IDE launcher with a bundled starter project
   run-mic-freq.sh           optional PNGTuber compatibility shim
+  audio-video-batch.sh      batch MP3-to-MP4 conversion helper
   package-info.json         release version, binaries, Ruby build metadata
   LICENSE
   lib/                      Ruby shared library, stdlib, native extensions
@@ -104,8 +105,9 @@ tar -xzf selenite-20.0.0-rc.1-portable.tar.gz -C selenite-suite
 `distribute.sh` copies the full archive into `$HOME` and extracts it into
 `$HOME/selenite-VERSION` by default, such as
 `/home/aylon-ayrlon/selenite-20.0.0-rc.1`. It requires Python 3.11 with safe tar
-extraction support (Python 3.12+ recommended), but not Cargo to use an existing
-archive. Build first as your normal user:
+extraction support (Python 3.12+ recommended) and Cargo with registry access to
+check dependency updates, even when using an existing archive. Build first as
+your normal user:
 
 ```sh
 ./package.sh --output dist-v11 --verify
@@ -119,6 +121,15 @@ require elevated permissions. You can choose another installation directory:
 ```sh
 ./distribute.sh --destination "$HOME/selenite-20.0.0-rc.1"
 ```
+
+The installed `audio-video-batch.sh` automatically uses the adjacent Selenite
+executable and converts MP3s in a directory with embedded artwork:
+
+```sh
+"$HOME/selenite-20.0.0-rc.1/audio-video-batch.sh" "$HOME/Music"
+```
+
+It skips existing MP4 outputs by default; pass `--overwrite` to replace them.
 
 **Updates replace package files in place.** Existing files at package paths are
 replaced from the archive, while the existing `mic_freq/assets` folder is left
@@ -264,9 +275,13 @@ Or, to build only the game runtime:
 `./bootstrap-game.sh` is a convenience wrapper that runs `./package.sh --game`.
 Packaging replaces `dist/` or `dist-game/`.
 
-Full packaging builds `selenite` and `mic_freq` with `--locked`; `--game` builds
-only the dedicated Selenite game binary. Cargo metadata supplies component versions and the
-target directory, including a custom `CARGO_TARGET_DIR`. Each archive includes
+Before building or distributing, the scripts run `cargo update --dry-run
+--verbose` for the Selenite workspace (including `mic_freq`) and standalone
+Rustby crate. This reports available compatible dependency updates without
+changing lockfiles. Full packaging builds `selenite` and `mic_freq` with
+`--locked`; `--game` builds only the dedicated Selenite game binary. Cargo
+metadata supplies component versions and the target directory, including a custom
+`CARGO_TARGET_DIR`. Each archive includes
 `package-info.json` with its schema version, package name, release version,
 binary list, scripting support, Ruby version, and Ruby platform.
 

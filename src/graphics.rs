@@ -4,10 +4,11 @@ use image::{AnimationDecoder, Delay, DynamicImage, Frame, ImageFormat, Rgba, Rgb
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug)]
 pub enum GraphicsError {
@@ -57,6 +58,18 @@ impl From<serde_json::Error> for GraphicsError {
 }
 
 pub type GraphicsResult<T> = Result<T, GraphicsError>;
+
+static NEXT_TEMP_COVER: AtomicU64 = AtomicU64::new(0);
+
+struct TemporaryCover {
+    path: PathBuf,
+}
+
+impl Drop for TemporaryCover {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GraphicsLayer {
@@ -503,7 +516,7 @@ pub fn probe_video(path: impl AsRef<Path>) -> GraphicsResult<VideoMetadata> {
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=width,height,avg_frame_rate:stream_tags*:format=duration:format_tags*",
+            "stream=width,height,avg_frame_rate:stream_tags=*:format=duration:format_tags=*",
             "-of",
             "json",
         ])
@@ -695,6 +708,200 @@ pub fn transcode_video(
         .arg(output.as_ref())
         .output()?;
     command_success("ffmpeg", result.status.success(), result.stderr)
+}
+
+pub fn audio_to_video(
+    audio: impl AsRef<Path>,
+    output: impl AsRef<Path>,
+    covers: &[PathBuf],
+) -> GraphicsResult<()> {
+    let audio = audio.as_ref();
+    let output = output.as_ref();
+    ensure_input(audio)?;
+    if !output
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
+    {
+        return Err(GraphicsError::InvalidInput(
+            "audio video output must use the .mp4 extension".into(),
+        ));
+    }
+    if !ffmpeg_available() || !ffprobe_available() {
+        return Err(GraphicsError::InvalidInput(
+            "audio-to-video requires ffmpeg and ffprobe".into(),
+        ));
+    }
+    let extracted_cover = if covers.is_empty() {
+        Some(extract_embedded_cover(audio)?)
+    } else {
+        for cover in covers {
+            ensure_input(cover)?;
+        }
+        None
+    };
+    let cover_images: Vec<&Path> = extracted_cover
+        .as_ref()
+        .map(|cover| vec![cover.path.as_path()])
+        .unwrap_or_else(|| covers.iter().map(PathBuf::as_path).collect());
+    let duration = probe_audio_duration(audio)?;
+    let frame_count = (duration * 30.0).ceil() as usize;
+    if frame_count < cover_images.len() {
+        return Err(GraphicsError::InvalidInput(
+            "the audio is too short to show every cover image at 30 fps".into(),
+        ));
+    }
+    ensure_output_parent(output)?;
+    if output.exists() {
+        let output = fs::canonicalize(output)?;
+        for input in std::iter::once(audio).chain(cover_images.iter().copied()) {
+            if fs::canonicalize(input)? == output {
+                return Err(GraphicsError::InvalidInput(
+                    "output must not overwrite the audio or a cover image".into(),
+                ));
+            }
+        }
+    }
+
+    let mut filters = Vec::with_capacity(cover_images.len() + 1);
+    let base_frames = frame_count / cover_images.len();
+    let extra_frames = frame_count % cover_images.len();
+    for index in 0..cover_images.len() {
+        let frames = base_frames + usize::from(index < extra_frames);
+        filters.push(format!(
+            "[{}:v]scale=1920:1080:force_original_aspect_ratio=decrease,\
+             pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,\
+             trim=end_frame={frames},setpts=PTS-STARTPTS[v{index}]",
+            index + 1
+        ));
+    }
+    let inputs = (0..cover_images.len())
+        .map(|index| format!("[v{index}]"))
+        .collect::<String>();
+    filters.push(format!(
+        "{inputs}concat=n={}:v=1:a=0[video]",
+        cover_images.len()
+    ));
+
+    let mut command = video_command("ffmpeg");
+    command.args(["-v", "error", "-y", "-i"]).arg(audio);
+    for cover in &cover_images {
+        command
+            .args(["-loop", "1", "-framerate", "30", "-i"])
+            .arg(*cover);
+    }
+    let result = command
+        .arg("-filter_complex")
+        .arg(filters.join(";"))
+        .args([
+            "-map",
+            "[video]",
+            "-map",
+            "0:a:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "23",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+        ])
+        .arg(output)
+        .output()?;
+    command_success("ffmpeg", result.status.success(), result.stderr)
+}
+
+fn extract_embedded_cover(audio: &Path) -> GraphicsResult<TemporaryCover> {
+    let result = video_command("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name:stream_disposition=attached_pic",
+            "-of",
+            "json",
+        ])
+        .arg(audio)
+        .output()?;
+    if !result.status.success() {
+        return Err(command_error("ffprobe", result.stderr));
+    }
+    let document: serde_json::Value = serde_json::from_slice(&result.stdout)?;
+    let has_embedded_cover = document
+        .pointer("/streams/0/disposition/attached_pic")
+        .and_then(serde_json::Value::as_u64)
+        == Some(1);
+    if !has_embedded_cover {
+        return Err(GraphicsError::InvalidInput(
+            "no embedded cover art found; provide one or more cover image paths".into(),
+        ));
+    }
+
+    let cover = loop {
+        let sequence = NEXT_TEMP_COVER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "selenite-cover-{}-{sequence}.png",
+            std::process::id()
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => {
+                drop(file);
+                break TemporaryCover { path };
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let result = video_command("ffmpeg")
+        .args(["-v", "error", "-y", "-i"])
+        .arg(audio)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-update", "1"])
+        .arg(&cover.path)
+        .output()?;
+    if !result.status.success() {
+        return Err(command_error("ffmpeg", result.stderr));
+    }
+    ensure_input(&cover.path)?;
+    Ok(cover)
+}
+
+fn probe_audio_duration(audio: &Path) -> GraphicsResult<f64> {
+    let result = video_command("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(audio)
+        .output()?;
+    if !result.status.success() {
+        return Err(command_error("ffprobe", result.stderr));
+    }
+    let duration = String::from_utf8_lossy(&result.stdout)
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| {
+            GraphicsError::InvalidInput("ffprobe could not determine the audio duration".into())
+        })?;
+    if !duration.is_finite() || duration <= 0.0 {
+        return Err(GraphicsError::InvalidInput(
+            "audio must have a finite, positive duration".into(),
+        ));
+    }
+    Ok(duration)
 }
 
 #[cfg(feature = "native-video")]

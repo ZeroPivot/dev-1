@@ -55,6 +55,13 @@ if [[ "${BUILD}" == true && "${DRY_RUN}" == true ]]; then
     printf '%s\n' '--build and --dry-run cannot be combined.' >&2
     exit 2
 fi
+if [[ "${DRY_RUN}" != true ]]; then
+    command -v cargo >/dev/null || { printf 'Distribution requires Cargo to update dependencies.\n' >&2; exit 1; }
+    echo "=== Updating Cargo dependencies for Selenite and mic_freq before distribution ==="
+    cargo update --manifest-path "${SCRIPT_DIR}/Cargo.toml"
+    echo "=== Updating Cargo dependencies for Rustby before distribution ==="
+    cargo update --manifest-path "${SCRIPT_DIR}/rustby/Cargo.toml"
+fi
 if [[ -z "${ARCHIVE}" ]]; then
     ARCHIVE="${SCRIPT_DIR}/selenite-${VERSION}-portable.tar.gz"
     CHECKSUMS="${SCRIPT_DIR}/selenite-${VERSION}-SHA256SUMS"
@@ -72,8 +79,13 @@ try:
         if member is None:
             raise SystemExit(1)
         metadata = json.load(bundle.extractfile(member))
+        has_audio_video_batch = any(
+            PurePosixPath(item.name).as_posix() == "audio-video-batch.sh"
+            for item in bundle.getmembers()
+        )
     component = metadata.get("components", {}).get("mic_freq", {})
-    if metadata.get("name") != "selenite" or metadata.get("version") != sys.argv[2] or component.get("version") != sys.argv[3]:
+    if (metadata.get("name") != "selenite" or metadata.get("version") != sys.argv[2]
+        or component.get("version") != sys.argv[3] or not has_audio_video_batch):
         raise SystemExit(1)
 except (OSError, ValueError, KeyError, TypeError, tarfile.TarError):
     raise SystemExit(1)
@@ -185,7 +197,8 @@ def main():
         raise ValueError("Archive filename cannot contain a newline")
     checksum = digest(archive)
     required_binaries = {"selenite", "selenite-game", "mic_freq/mic_freq"}
-    required_tools = {"ffmpeg/bin/ffmpeg", "ffmpeg/bin/ffprobe"}
+    required_tools = {"ffmpeg/bin/ffmpeg", "ffmpeg/bin/ffprobe", "audio-video-batch.sh"}
+    required_executables = required_binaries | {"audio-video-batch.sh"}
     launchers = ("run.sh", "run-ide.sh", "run-game.sh", "run-mic-freq.sh")
 
     if checksum_file and Path(checksum_file).is_file():
@@ -296,7 +309,7 @@ def main():
                 raise ValueError(f"Refusing to preserve assets through a symlink: {mic_freq_directory}")
             if existing_assets.is_symlink() or (existing_assets.exists() and not existing_assets.is_dir()):
                 raise ValueError(f"Refusing to preserve invalid mic_freq assets path: {existing_assets}")
-            for name in required_binaries:
+            for name in required_executables:
                 path = extracted / name
                 if not path.is_file() or not path.stat().st_mode & stat.S_IXUSR:
                     raise ValueError(f"Missing or non-executable suite component: {name}")

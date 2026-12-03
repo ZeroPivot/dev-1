@@ -7,6 +7,7 @@ mod cas_ui;
 mod composer;
 mod composer_ui;
 mod desktop;
+mod description_panel;
 mod download;
 mod editor;
 mod executable_builder;
@@ -152,6 +153,7 @@ enum ToolbarAction {
     Labels,
     CopyFiles,
     Music,
+    MusicLibrary,
     Plugins,
     Help,
     CancelDownloads,
@@ -185,7 +187,7 @@ impl ToolbarAction {
             Self::PaExport => help::PA_EXPORT_TIP,
             Self::PaImport => help::PA_IMPORT_TIP,
             Self::OpenInventory => "Open a separate window listing every file across all nested grids.",
-            Self::Items => "Show and manage every item in the current grid, including stacked files and nested grids.",
+            Self::Items => "Open this grid's asset inventory. Select an object and choose Description to write text, or right-click a cell and choose Object descriptions.",
             Self::StackItems => "Manage the selected cell's stacked items: bring to top, open, remove, paste or unstack.",
             Self::AssetInventory => "This grid's named game inventory (B): counts and metadata, shared with Ruby as Selenite.grid.inventory.",
             Self::GridFolder => "Open this grid's own folder in your file manager (O). Every grid gets a folder when first used; files added to the grid are copied into its assets/ subfolder, along with pasted images and downloads.",
@@ -200,6 +202,7 @@ impl ToolbarAction {
             Self::Labels => help::LABELS_TIP,
             Self::CopyFiles => help::COPY_FILES_TIP,
             Self::Music => help::MUSIC_TIP,
+            Self::MusicLibrary => "Load every playable song from this profile's root grid, including nested grids and stacked items, into the music player.",
             Self::Plugins => help::PLUGINS_TIP,
             Self::Help => "Show all buttons, shortcuts and the Ruby API (F1).",
             Self::CancelDownloads => "Cancel all running downloads (Esc).",
@@ -333,6 +336,8 @@ enum MenuItem {
     StackItems,
     /// Open this grid's game inventory panel.
     Items,
+    /// Edit descriptions for the objects in this cell.
+    Descriptions,
     /// Open the current grid's folder in the file manager.
     GridFolder,
     GridTerminal,
@@ -382,6 +387,7 @@ impl MenuItem {
             Self::StackSelectionHere => "Stack selection here",
             Self::StackItems => "Manage stack items",
             Self::Items => "Grid items…",
+            Self::Descriptions => "Object descriptions…",
             Self::GridFolder => "Open grid folder (O)",
             Self::GridTerminal => "Terminal in grid folder",
             Self::GridNotes => "Grid notes",
@@ -412,13 +418,14 @@ impl MenuItem {
             ],
             Some(CellKind::Grid) => vec![
                 Self::Open,
+                Self::Descriptions,
                 Self::NestedGridFolder,
                 Self::NestedGridNotes,
                 Self::NewTextFileInside,
                 Self::Info,
             ],
             Some(kind) => {
-                let mut items = vec![Self::Open];
+                let mut items = vec![Self::Open, Self::Descriptions];
                 if matches!(kind, CellKind::File | CellKind::RubyScript) {
                     items.push(Self::EditText);
                 }
@@ -546,6 +553,7 @@ struct App {
     item_panel: Option<item_panel::ItemPanel>,
     stack_panel: Option<stack_panel::Panel>,
     asset_panel: Option<inventory::AssetPanel>,
+    description_panel: Option<description_panel::Panel>,
     stack_remove_guard: Option<persistence::CellContent>,
     console_open: bool,
     console_input: String,
@@ -651,6 +659,7 @@ impl App {
             item_panel: None,
             stack_panel: None,
             asset_panel: None,
+            description_panel: None,
             stack_remove_guard: None,
             console_open: false,
             console_input: String::new(),
@@ -915,6 +924,9 @@ impl App {
         }
         if self.profile_panel.is_some() {
             return self.handle_profile_panel(rl);
+        }
+        if self.description_panel.is_some() {
+            return self.handle_description_panel(rl);
         }
         if self.item_panel.is_some() {
             return self.handle_item_panel(rl);
@@ -1930,6 +1942,23 @@ impl App {
         Ok(())
     }
 
+    fn open_music_library(&mut self) -> Result<(), String> {
+        let tracks = music::grid_tracks(&lock(&self.root_grid));
+        if tracks.is_empty() {
+            self.player.visible = true;
+            self.player.playlist_open = true;
+            return Err(
+                "no playable audio (wav/ogg/mp3/flac/qoa/xm/mod) in this profile's grids"
+                    .to_owned(),
+            );
+        }
+        let count = tracks.len();
+        self.player.play_list(tracks, 0)?;
+        self.player.playlist_open = true;
+        self.status = Some(format!("Playing {count} track(s) from all grids"));
+        Ok(())
+    }
+
     fn player_control(&mut self, control: music::Control) -> Result<(), String> {
         use music::Control;
         match control {
@@ -2494,6 +2523,20 @@ impl App {
         }
     }
 
+    fn open_object_description(
+        &mut self,
+        cell: (i64, i64),
+        index: usize,
+    ) -> Result<(), String> {
+        let description = lock(&self.grid)
+            .items_at(cell.0, cell.1)
+            .get(index)
+            .map(|item| item.description().to_owned())
+            .ok_or_else(|| "The selected grid object no longer exists".to_owned())?;
+        self.description_panel = Some(description_panel::Panel::new(cell, index, description));
+        Ok(())
+    }
+
     fn asset_panel_layout(&self, width: i32, height: i32) -> stack_panel::Layout {
         let rows = inventory::grid_assets(&lock(&self.grid));
         let title = if self.nav_stack.is_empty() {
@@ -2516,6 +2559,200 @@ impl App {
                 .or_else(|| self.status.clone()),
         );
         layout
+    }
+
+    fn description_panel_layout(
+        &self,
+        width: i32,
+        height: i32,
+    ) -> description_panel::Layout {
+        let panel = self.description_panel.as_ref().unwrap();
+        let names = lock(&self.grid)
+            .items_at(panel.cell.0, panel.cell.1)
+            .iter()
+            .enumerate()
+            .map(|(index, item)| format!("{}. {}", index + 1, item.label()))
+            .collect::<Vec<_>>();
+        panel.layout(&names, width, height)
+    }
+
+    fn save_object_description(&mut self) -> Result<(), String> {
+        let panel = self
+            .description_panel
+            .as_ref()
+            .ok_or_else(|| "Description editor is closed".to_owned())?;
+        let (cell, index, description) = (panel.cell, panel.selected, panel.text.clone());
+        let current = lock(&self.grid)
+            .items_at(cell.0, cell.1)
+            .get(index)
+            .ok_or_else(|| "The selected grid object no longer exists".to_owned())?
+            .description()
+            .to_owned();
+        if current == description {
+            return Ok(());
+        }
+        self.edit("Edit object description", |app| {
+            if !lock(&app.grid).set_item_description(
+                cell.0,
+                cell.1,
+                index,
+                description,
+            ) {
+                return Err("The selected grid object no longer exists".to_owned());
+            }
+            app.save()
+        })?;
+        Ok(())
+    }
+
+    fn handle_description_panel(&mut self, rl: &mut RaylibHandle) -> Result<(), String> {
+        if rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) {
+            self.save_object_description()?;
+            self.description_panel = None;
+            return Ok(());
+        }
+        if ctrl_down(rl) && rl.is_key_pressed(KeyboardKey::KEY_S) {
+            return self.save_object_description();
+        }
+        let layout = self.description_panel_layout(rl.get_screen_width(), rl.get_screen_height());
+        let (cell, selected, text_focused) = {
+            let panel = self.description_panel.as_ref().unwrap();
+            (panel.cell, panel.selected, panel.text_focused)
+        };
+        let names = lock(&self.grid)
+            .items_at(cell.0, cell.1)
+            .iter()
+            .enumerate()
+            .map(|(index, item)| format!("{}. {}", index + 1, item.label()))
+            .collect::<Vec<_>>();
+        if !text_focused {
+            while rl.get_char_pressed().is_some() {}
+            let mut next = selected;
+            for (key, delta) in [
+                (KeyboardKey::KEY_UP, -1isize),
+                (KeyboardKey::KEY_DOWN, 1),
+                (KeyboardKey::KEY_HOME, isize::MIN),
+                (KeyboardKey::KEY_END, isize::MAX),
+            ] {
+                if rl.is_key_pressed(key) || rl.is_key_pressed_repeat(key) {
+                    let candidate = match key {
+                        KeyboardKey::KEY_HOME => 0,
+                        KeyboardKey::KEY_END => names.len().saturating_sub(1),
+                        _ => selected.saturating_add_signed(delta),
+                    };
+                    if candidate < names.len() {
+                        next = candidate;
+                    }
+                }
+            }
+            if next != selected {
+                self.save_object_description()?;
+                let description = lock(&self.grid)
+                    .items_at(cell.0, cell.1)
+                    .get(next)
+                    .map(|item| item.description().to_owned())
+                    .ok_or_else(|| "The selected grid object no longer exists".to_owned())?;
+                let panel = self.description_panel.as_mut().unwrap();
+                panel.selected = next;
+                panel.text = description;
+                panel.text_scroll = 0;
+                let visible_rows = layout.list_rows.len();
+                if next < panel.list_scroll {
+                    panel.list_scroll = next;
+                } else if next >= panel.list_scroll + visible_rows {
+                    panel.list_scroll = next.saturating_sub(visible_rows.saturating_sub(1));
+                }
+            }
+        }
+        let mut text_changed = false;
+        if text_focused {
+            let panel = self.description_panel.as_mut().unwrap();
+            if ctrl_down(rl) && rl.is_key_pressed(KeyboardKey::KEY_A) {
+                panel.text.clear();
+                text_changed = true;
+            } else if ctrl_down(rl) && rl.is_key_pressed(KeyboardKey::KEY_V) {
+                if let Ok(text) = rl.get_clipboard_text() {
+                    panel.text.push_str(text.as_ref());
+                    text_changed = true;
+                }
+            } else {
+                while let Some(character) = rl.get_char_pressed() {
+                    if !ctrl_down(rl) && !character.is_control() {
+                        panel.text.push(character);
+                        text_changed = true;
+                    }
+                }
+                if rl.is_key_pressed(KeyboardKey::KEY_ENTER)
+                    || rl.is_key_pressed(KeyboardKey::KEY_KP_ENTER)
+                {
+                    panel.text.push('\n');
+                    text_changed = true;
+                }
+                if rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE)
+                    || rl.is_key_pressed_repeat(KeyboardKey::KEY_BACKSPACE)
+                {
+                    text_changed |= panel.text.pop().is_some();
+                }
+            }
+        }
+        let text = self.description_panel.as_ref().unwrap().text.clone();
+        let max_scroll = ui::wrap_full(
+            &text,
+            layout.text_size,
+            (layout.text_area.width - 20.0).max(1.0),
+        )
+        .len()
+        .saturating_sub(layout.visible_lines);
+        let panel = self.description_panel.as_mut().unwrap();
+        panel.text_scroll = if text_changed {
+            max_scroll
+        } else {
+            panel.text_scroll.min(max_scroll)
+        };
+        let wheel = rl.get_mouse_wheel_move();
+        if wheel != 0.0 {
+            let mouse = rl.get_mouse_position();
+            if point_in_rect(mouse, layout.text_area) {
+                let panel = self.description_panel.as_mut().unwrap();
+                panel.text_scroll = panel
+                    .text_scroll
+                    .saturating_add_signed(-wheel.signum() as isize)
+                    .min(max_scroll);
+            } else if point_in_rect(mouse, layout.list_area) {
+                let panel = self.description_panel.as_mut().unwrap();
+                panel.list_scroll = panel
+                    .list_scroll
+                    .saturating_add_signed(-wheel.signum() as isize)
+                    .min(names.len().saturating_sub(layout.list_rows.len()));
+            }
+        }
+        if rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT) {
+            let mouse = rl.get_mouse_position();
+            if point_in_rect(mouse, layout.save_button) {
+                self.save_object_description()?;
+            } else if point_in_rect(mouse, layout.close_button) {
+                self.save_object_description()?;
+                self.description_panel = None;
+            } else if let Some(index) = description_panel::point_in_list(mouse, &layout.list_rows) {
+                let changed = index != self.description_panel.as_ref().unwrap().selected;
+                if changed {
+                    self.save_object_description()?;
+                    let description = lock(&self.grid)
+                        .items_at(cell.0, cell.1)
+                        .get(index)
+                        .map(|item| item.description().to_owned())
+                        .ok_or_else(|| "The selected grid object no longer exists".to_owned())?;
+                    let panel = self.description_panel.as_mut().unwrap();
+                    panel.selected = index;
+                    panel.text = description;
+                    panel.text_scroll = 0;
+                }
+                self.description_panel.as_mut().unwrap().text_focused = false;
+            } else if point_in_rect(mouse, layout.text_area) {
+                self.description_panel.as_mut().unwrap().text_focused = true;
+            }
+        }
+        Ok(())
     }
 
     fn asset_import_target(&self) -> (i64, i64) {
@@ -2680,6 +2917,12 @@ impl App {
         rows: &[inventory::AssetRow],
     ) -> Result<(), String> {
         use stack_panel::Action;
+        if let Action::Description(row_index) = action {
+            let asset = rows
+                .get(row_index)
+                .ok_or_else(|| "Select a grid object to describe".to_owned())?;
+            return self.open_object_description(asset.cell, asset.index);
+        }
         if action == Action::Close {
             self.asset_panel = None;
             return Ok(());
@@ -2928,6 +3171,9 @@ impl App {
                     self.stack_panel = None;
                     return self.open_or_run_selection();
                 }
+            }
+            Action::Description(_) => {
+                return Err("Use Description from the asset inventory".to_owned())
             }
             Action::Remove(index) | Action::ConfirmRemove(index) => {
                 if matches!(action, Action::ConfirmRemove(_)) {
@@ -3725,6 +3971,7 @@ impl App {
                 self.toggle_player();
                 Ok(())
             }
+            ToolbarAction::MusicLibrary => self.open_music_library(),
             ToolbarAction::Plugins => {
                 self.plugin_panel = Some(0.0);
                 Ok(())
@@ -4772,6 +5019,7 @@ impl App {
                         | MenuItem::StackSelectionHere
                         | MenuItem::StackItems
                         | MenuItem::Items
+                        | MenuItem::Descriptions
                 )
             });
         }
@@ -4892,6 +5140,7 @@ impl App {
                 self.open_asset_panel();
                 Ok(())
             }
+            MenuItem::Descriptions => self.open_object_description((col, row), 0),
             MenuItem::StackItems => {
                 self.open_stack_panel();
                 Ok(())
@@ -6261,6 +6510,17 @@ impl App {
             self.asset_panel_layout(screen_width, screen_height)
                 .draw(&mut d, mouse);
         }
+        if self.description_panel.is_some() {
+            let layout = self.description_panel_layout(screen_width, screen_height);
+            let panel = self.description_panel.as_ref().unwrap();
+            let names = lock(&self.grid)
+                .items_at(panel.cell.0, panel.cell.1)
+                .iter()
+                .enumerate()
+                .map(|(index, item)| format!("{}. {}", index + 1, item.label()))
+                .collect::<Vec<_>>();
+            layout.draw(panel, &names, &mut d, mouse);
+        }
         if self.stack_panel.is_some() {
             self.stack_panel_layout(screen_width, screen_height)
                 .draw(&mut d, mouse);
@@ -6852,6 +7112,11 @@ impl App {
                         true,
                     ),
                     (
+                        "Music Library".to_owned(),
+                        ToolbarAction::MusicLibrary,
+                        true,
+                    ),
+                    (
                         format!(
                             "Plugins ({})",
                             self.plugins
@@ -6893,6 +7158,11 @@ impl App {
                         true,
                     ),
                     ("Music".to_owned(), ToolbarAction::Music, true),
+                    (
+                        "Music Library".to_owned(),
+                        ToolbarAction::MusicLibrary,
+                        true,
+                    ),
                 ];
                 items
             }
@@ -7093,6 +7363,16 @@ fn run() -> Result<(), String> {
             .map(|value| value.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         return graphics::transcode_video(Path::new(&args[2]), Path::new(&args[3]), &options)
+            .map_err(|error| error.to_string());
+    }
+    if args.get(1).is_some_and(|arg| arg == "--audio-video") {
+        if args.len() < 4 {
+            return Err(
+                "--audio-video expects AUDIO.mp3 OUTPUT.mp4 [COVER_IMAGE ...]".into(),
+            );
+        }
+        let covers = args[4..].iter().map(PathBuf::from).collect::<Vec<_>>();
+        return graphics::audio_to_video(Path::new(&args[2]), Path::new(&args[3]), &covers)
             .map_err(|error| error.to_string());
     }
     if args.get(1).is_some_and(|arg| arg == "--build-executable") {
@@ -7557,6 +7837,8 @@ fn usage() -> String {
         "  selenite --graphics-pngtuber IMAGE OUTPUT_DIR create mic_freq pose artwork",
         "  selenite --graphics-extract VIDEO OUTPUT_DIR [COUNT] extract representative PNG frames",
         "  selenite --graphics-transcode INPUT OUTPUT [FFMPEG OPTIONS] transcode video safely",
+        "  selenite --audio-video AUDIO.mp3 OUTPUT.mp4 [COVER_IMAGE ...]",
+        "                                   use embedded art or create a 1080p cover slideshow",
         "  selenite --host                  open the Linux host integration window",
         "  selenite --host-appliance        open Host maximized for a dedicated Linux session",
         "  selenite --host-status           print host, process, app, device and service status",
@@ -9084,6 +9366,33 @@ mod tests {
     }
 
     #[test]
+    fn descriptions_context_action_opens_every_item_in_a_stack() {
+        let path = env::temp_dir().join(format!(
+            "selenite-context-descriptions-{}.json",
+            std::process::id()
+        ));
+        let mut app = App::new(Mode::Main, path.clone()).unwrap();
+        lock(&app.grid).push_files(4, 2, ["top.txt", "under.png"]);
+        app.perform_menu_item(MenuItem::Descriptions, (4, 2))
+            .unwrap();
+
+        assert_eq!(
+            app.description_panel.as_ref().map(|panel| (panel.cell, panel.selected)),
+            Some(((4, 2), 0))
+        );
+        let layout = app.description_panel_layout(1280, 720);
+        assert_eq!(
+            layout
+                .list_rows
+                .iter()
+                .map(|(_, index)| *index)
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn stack_inventory_manages_items_and_preserves_nested_grid_confirmation() {
         use stack_panel::Action;
         let path = env::temp_dir().join(format!(
@@ -9357,6 +9666,7 @@ mod tests {
         );
         let nested = MenuItem::for_cell(Some(CellKind::Grid), 1, false);
         assert!(nested.contains(&MenuItem::Open));
+        assert!(nested.contains(&MenuItem::Descriptions));
         assert!(nested.contains(&MenuItem::NestedGridFolder));
         assert!(nested.contains(&MenuItem::NestedGridNotes));
         assert!(nested.contains(&MenuItem::NewTextFileInside));
@@ -9365,6 +9675,7 @@ mod tests {
         for kind in [CellKind::File, CellKind::RubyScript, CellKind::Image] {
             assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::NewTextFile));
             assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::DesktopShortcut));
+            assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::Descriptions));
         }
         for kind in [CellKind::File, CellKind::RubyScript] {
             assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::EditText));

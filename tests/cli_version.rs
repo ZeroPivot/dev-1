@@ -645,7 +645,13 @@ fn distributor_installs_the_full_suite_and_rejects_unsafe_archives() {
     for name in
         binaries
             .into_iter()
-            .chain(["run.sh", "run-ide.sh", "run-game.sh", "run-mic-freq.sh"])
+            .chain([
+                "run.sh",
+                "run-ide.sh",
+                "run-game.sh",
+                "run-mic-freq.sh",
+                "audio-video-batch.sh",
+            ])
     {
         let file = fixture.join(name);
         std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
@@ -811,6 +817,12 @@ fn distributor_installs_the_full_suite_and_rejects_unsafe_archives() {
     );
     assert!(destination.join("mic_freq/mic_freq").is_file());
     assert!(destination.join("mic_freq/assets").is_dir());
+    let batch_script = destination.join("audio-video-batch.sh");
+    assert!(batch_script.is_file());
+    assert_ne!(
+        std::fs::metadata(batch_script).unwrap().permissions().mode() & 0o111,
+        0
+    );
     assert!(destination.join("distribution-info.json").is_file());
     assert!(home.join("suite.tar.gz").is_file());
     assert!(
@@ -942,6 +954,19 @@ fn distributor_installs_the_full_suite_and_rejects_unsafe_archives() {
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("unsafe installation destination"));
     assert!(destination.join("selenite").is_file());
+    let batch_script = fixture.join("audio-video-batch.sh");
+    std::fs::remove_file(&batch_script).unwrap();
+    let missing_batch_script = directory.join("missing-batch-script.tar.gz");
+    pack(&missing_batch_script);
+    let refused = distribute(
+        &missing_batch_script,
+        &home.join("missing batch script install"),
+        true,
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("audio-video-batch.sh"));
+    std::fs::write(&batch_script, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&batch_script, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::remove_file(fixture.join("mic_freq/mic_freq")).unwrap();
     let incomplete = directory.join("incomplete.tar.gz");
     pack(&incomplete);

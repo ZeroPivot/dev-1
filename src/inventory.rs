@@ -66,6 +66,44 @@ impl AssetPanel {
             .collect::<Vec<_>>();
         let mut layout = self.controls.layout(&names, width, height);
         layout.set_title(format!("Asset Inventory - {title} - {} items", rows.len()));
+        let footer = layout
+            .buttons
+            .iter_mut()
+            .filter(|(_, _, _, action)| {
+                matches!(
+                    action,
+                    crate::stack_panel::Action::Paste
+                        | crate::stack_panel::Action::Unstack
+                        | crate::stack_panel::Action::Close
+                )
+            })
+            .collect::<Vec<_>>();
+        let description_target = self
+            .controls
+            .focused
+            .filter(|index| rows.get(*index).is_some());
+        let count = footer.len() + usize::from(description_target.is_some());
+        let pad = 12.0 * ui::scale(width, height);
+        let button_width = (layout.frame.width - pad * 2.0) / count as f32;
+        for (index, (rect, _, _, _)) in footer.into_iter().enumerate() {
+            rect.x = layout.frame.x + pad + index as f32 * button_width;
+            rect.width = button_width - 4.0 * ui::scale(width, height);
+        }
+        if let Some(index) = description_target {
+            let button_height = 40.0 * ui::scale(width, height);
+            let button_y = layout.frame.y + layout.frame.height - button_height - pad;
+            layout.buttons.push((
+                Rectangle::new(
+                    layout.frame.x + pad + 3.0 * button_width,
+                    button_y,
+                    button_width - 4.0 * ui::scale(width, height),
+                    button_height,
+                ),
+                "Description".to_owned(),
+                "Edit descriptions for every object in this grid piece",
+                crate::stack_panel::Action::Description(index),
+            ));
+        }
         layout
     }
 }
@@ -803,5 +841,11 @@ mod tests {
             .buttons
             .iter()
             .any(|(_, _, _, action)| *action == crate::stack_panel::Action::Remove(3)));
+        assert!(layout
+            .buttons
+            .iter()
+            .any(|(_, label, _, action)| {
+                label == "Description" && *action == crate::stack_panel::Action::Description(0)
+            }));
     }
 }

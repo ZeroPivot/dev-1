@@ -243,7 +243,7 @@ pub const HELP_SECTIONS: &[(&str, &[(&str, &str)])] = &[
         "Mouse and Modifiers",
         &[
             ("Click / double-click", "Select a cell / open it."),
-            ("Right-click a cell", "Context menu: open, run file or Ruby commands in a terminal, open a terminal in the grid folder, run as game / export standalone game (Ruby), add to playlist (audio), stack actions, info, copy file or path, show in folder, paste, new grid, grid inventory, delete, plus any plugin menu entries (marked »)."),
+            ("Right-click a cell", "Context menu: open, run file or Ruby commands in a terminal, open a terminal in the grid folder, run as game / export standalone game (Ruby), add to playlist (audio), edit object descriptions, manage stacks, info, copy file or path, show in folder, paste, new grid, grid inventory, delete, plus any plugin menu entries (marked »)."),
             ("Drag a cell", "Move (or swap) its contents to another cell."),
             ("Middle drag, wheel", "Pan and zoom the grid."),
             ("3D: left-drag", "Rotate around the grid."),

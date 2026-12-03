@@ -90,9 +90,11 @@ Remaining requested usability work:
 - **Selenite Graphics Studio:** scalable layered image editor, GIF frame
   workflow, direct PNG/JPEG/WebP/BMP/TIFF/QOI/GIF processing, transforms,
   filters, project JSON, PNG export, ffmpeg-assisted frame extraction and
-  transcoding, and PNGTuber idle/talking/loud/blink generation. Open directly
-  with `selenite --graphics-studio`; Audio Studio opens it with its Graphics
-  button and Selenite exposes it in both the toolbar and Suite menu.
+  transcoding, MP3-to-MP4 cover videos using embedded artwork or image
+  slideshows (`selenite --audio-video`), and PNGTuber idle/talking/loud/blink
+  generation. Open directly with
+  `selenite --graphics-studio`; Audio Studio opens it with its Graphics button
+  and Selenite exposes it in both the toolbar and Suite menu.
 
 - **Direct suite executables:** `selenite --audio-studio`, `--graphics-studio`,
   `--host`, `--terminal-window`, project and game modes launch without shell

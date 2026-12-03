@@ -34,8 +34,14 @@ if [[ "${VERIFY}" == true ]]; then
     }
 fi
 
-echo "=== Building Selenite with embedded Ruby scripting ==="
 cd "${SCRIPT_DIR}"
+command -v cargo >/dev/null || { printf 'Packaging requires Cargo to update dependencies.\n' >&2; exit 1; }
+echo "=== Updating Cargo dependencies for Selenite and mic_freq ==="
+cargo update --manifest-path "${SCRIPT_DIR}/Cargo.toml"
+echo "=== Updating Cargo dependencies for Rustby ==="
+cargo update --manifest-path "${SCRIPT_DIR}/rustby/Cargo.toml"
+
+echo "=== Building Selenite with embedded Ruby scripting ==="
 RUBY="${SELENITE_RUBY:-$(command -v ruby)}"
 if [[ -z "${RUBY}" || ! -x "${RUBY}" ]]; then
     printf 'Ruby is required. Set SELENITE_RUBY to a working executable.\n' >&2
@@ -229,6 +235,8 @@ if [[ "${APP_NAME}" == "selenite" ]]; then
     chmod +x "${DIST_DIR}/run.sh"
     chmod +x "${DIST_DIR}/run-ide.sh"
     chmod +x "${DIST_DIR}/run-mic-freq.sh"
+    cp "${SCRIPT_DIR}/tools/audio-video-batch.sh" "${DIST_DIR}/audio-video-batch.sh"
+    chmod +x "${DIST_DIR}/audio-video-batch.sh"
     "${DIST_DIR}/selenite" --new-project "${DIST_DIR}/examples/projects/starter"
 fi
 
