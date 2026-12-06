@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "0bf80eb0c8a91da53a6acffdf6c813422b2b92985867bc7c21e469facba6382e"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "3046dd10778944dd4f4fd1183a8d47866cf4092b40144f498707d1446921976a"
+    },
+    {
+      "path": "Cargo.toml",
+      "sha256": "98bcf4c073cebc632d618ceda303042ca3c6e4cc465f4b3b1636f1c77a0cedf0"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "1847e0e0698142ed4347c1441a9fa81c8fbddd44b1d8bbcd5e3647f991759d7f"
+    },
+    {
+      "path": "README.md",
+      "sha256": "d394c91dbfeffae501c542d316786a411e7f4b5672732e4f01417281d3a9c890"
+    },
+    {
+      "path": "bootstrap.rb",
+      "sha256": "a52755e64407ce14f1bd48be8707201d1774f4304f0457b978af93460ef8a533"
+    },
+    {
+      "path": "build.rs",
+      "sha256": "2a514d4ad34b55aa0c2edc459e584a06e2212cd0097b6c3707d52a2e97c1abf2"
+    },
+    {
+      "path": "build.sh",
+      "sha256": "59115703cedfdcc0d4e0a3ec0e08c49911b37564878a6d731926fa9e34699bd9"
+    },
+    {
+      "path": "examples/hello.rb",
+      "sha256": "9e7f8190f49e9f20ff2ed46ed0ff219002fd1782a3c65ab6725743de627c09b1"
+    },
+    {
+      "path": "examples/hybrid.rs",
+      "sha256": "06cad3b0d8b606d0366f8cbb8c8ccd6b51cecb61bf90966195a347201f9fa195"
+    },
+    {
+      "path": "examples/native.rs",
+      "sha256": "a4a3e84f06e5788487a7e4f7fa081ec712de90650567b99904240a50d38e2486"
+    },
+    {
+      "path": "lib/bytecode.rb",
+      "sha256": "17596fbccc4695e431bbe93e00e705a149e6cad0fddf8688ac12d2fac00d1578"
+    },
+    {
+      "path": "lib/package_bootstrap.rb",
+      "sha256": "44563c7b949cde81ccad5c79e5331353cec5cf2a145968c5e6af80a79c5199fc"
+    },
+    {
+      "path": "licenses/README.md",
+      "sha256": "545d432041cd9d63280dafafc49b923fba07862b7f081a63b61c57f4af4731bd"
+    },
+    {
+      "path": "licenses/Ruby-BSD.txt",
+      "sha256": "56ce61681ec8be96103c367a4493232b63c5248728ae11aaec7adab62e241b41"
+    },
+    {
+      "path": "rustby.sh",
+      "sha256": "c6716b4b618e7854985e7465bab26988197f75429c71c79acd89dc4de23e653a"
+    },
+    {
+      "path": "src/lib.rs",
+      "sha256": "6a91d3fc7b7d6c3919cc02c8437a86a0fb3d80ab88f85dd10e41215fe5eb4e93"
+    },
+    {
+      "path": "src/main.rs",
+      "sha256": "9c4c27971023c403efea8da1efa6d3cab24a251ead13230b85064facfc897f66"
+    },
+    {
+      "path": "test.sh",
+      "sha256": "7a8d9480c7ef82288a64b17609719a8dcfcc9847a276dc2e4b34992bc52f0efb"
+    },
+    {
+      "path": "tests/bytecode_test.rb",
+      "sha256": "108aa7f6a60bce4200efe86900b46e54024286d11939ba49c951d2ae89f61381"
+    },
+    {
+      "path": "tests/integration_test.rb",
+      "sha256": "5786e34199a1cc47b094302582147cd541b8bcc1c031b179f1b15846dd629bb6"
+    }
+  ]
+}

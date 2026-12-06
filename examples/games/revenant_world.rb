@@ -41,9 +41,9 @@ Selenite::Game.run(title: "Revenant World", width: 960, height: 600,
       player.y = player.y.clamp(-1010, 1010)
     end
     g.camera.target = player
-    g.camera.offset = Raylib::Vector2.create(g.screen_width / 2.0, g.screen_height / 2.0)
-    view = [player.x - g.screen_width / 2.0 - 32, player.y - g.screen_height / 2.0 - 32,
-            g.screen_width + 64, g.screen_height + 64]
+    g.camera.offset = Raylib::Vector2.create(g.width / 2.0, g.height / 2.0)
+    view = [player.x - g.width / 2.0 - 32, player.y - g.height / 2.0 - 32,
+            g.width + 64, g.height + 64]
     rooms = world.stream(view)
     visible = world.query(view, kind: "gem", collected: false)
     unless paused
@@ -83,17 +83,17 @@ Selenite::Game.run(title: "Revenant World", width: 960, height: 600,
     resident = tables.sum { |table| table.stats[:resident] }
     revenants = tables.sum { |table| table.stats[:revenants] }
     partitions = tables.sum(&:partition_count)
-    g.rect(0, 0, g.screen_width, 104, Raylib.Fade(Raylib::BLACK, 0.85))
+    g.rect(0, 0, g.width, 104, Raylib.Fade(Raylib::BLACK, 0.85))
     g.text("REVENANT WORLD   #{score}/#{total} gems#{paused ? '   PAUSED' : ''}", 16, 12,
            size: 26, color: Raylib::GOLD)
     g.text("Resident partitions: #{resident}/#{partitions}   Revenants: #{revenants}", 16, 46,
            size: 18, color: Raylib::SKYBLUE)
     g.text("WASD/arrows: move   P: pause   C: checkpoint   Esc: save and quit", 16, 76,
            size: 18, color: Raylib::RAYWHITE)
-    g.rect(0, g.screen_height - 40, g.screen_width, 40, Raylib.Fade(Raylib::BLACK, 0.85))
-    g.text(message, 16, g.screen_height - 30, size: 17, color: Raylib::RAYWHITE)
+    g.rect(0, g.height - 40, g.width, 40, Raylib.Fade(Raylib::BLACK, 0.85))
+    g.text(message, 16, g.height - 30, size: 17, color: Raylib::RAYWHITE)
     if score == total
-      g.text("All rooms cleared!", g.screen_width / 2, g.screen_height / 2,
+      g.text("All rooms cleared!", g.width / 2, g.height / 2,
              center: true, size: 30, color: Raylib::GOLD)
     end
   end

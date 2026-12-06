@@ -7,7 +7,7 @@
 //! write-back/bubbling logic when navigating back out of it).
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     error::Error,
     fmt,
     fs::{self, File},
@@ -67,6 +67,127 @@ pub fn grid_assets_folder(
     let assets = folder.join(ASSETS_DIR);
     fs::create_dir_all(&assets)?;
     Ok((assets, new))
+}
+
+/// Markdown note path for one object in a grid cell. The note id is stored on
+/// the object itself, so moving or stacking it does not change its note.
+pub fn grid_item_notes_path(
+    save_path: &Path,
+    grid: &Arc<Mutex<SavedGrid>>,
+    root: &Arc<Mutex<SavedGrid>>,
+    cell: (i64, i64),
+    item_index: usize,
+) -> io::Result<(PathBuf, bool)> {
+    let (notes_id, new, shared_notes) =
+        ensure_unique_item_notes_id(save_path, grid, root, cell, item_index)?;
+    let notes_folder = grids_root(save_path).join(".item-notes");
+    fs::create_dir_all(&notes_folder)?;
+    let path = notes_folder.join(format!("{notes_id}.md"));
+    if !path.exists() {
+        if let Some(source) = shared_notes.filter(|source| source.is_file()) {
+            fs::copy(source, &path)?;
+        }
+    }
+    Ok((path, new))
+}
+
+fn ensure_unique_item_notes_id(
+    save_path: &Path,
+    grid: &Arc<Mutex<SavedGrid>>,
+    root: &Arc<Mutex<SavedGrid>>,
+    cell: (i64, i64),
+    item_index: usize,
+) -> io::Result<(String, bool, Option<PathBuf>)> {
+    let (id, created) = {
+        let mut current = grid.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        current
+            .cells
+            .get_mut(&cell)
+            .and_then(|items| items.get_mut(item_index))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "grid item no longer exists"))?
+            .ensure_notes_id()
+    };
+    let notes_folder = grids_root(save_path).join(".item-notes");
+    let old_path = notes_folder.join(format!("{id}.md"));
+    let duplicate = item_notes_id_used_by_other(root, grid, cell, item_index, &id);
+    if !duplicate && !(created && old_path.exists()) {
+        return Ok((id, created, None));
+    }
+
+    let unique_id = loop {
+        let candidate = new_grid_id();
+        let candidate_path = notes_folder.join(format!("{candidate}.md"));
+        if candidate != id
+            && !candidate_path.exists()
+            && !item_notes_id_used_by_other(root, grid, cell, item_index, &candidate)
+        {
+            break candidate;
+        }
+    };
+    let mut current = grid.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    current
+        .cells
+        .get_mut(&cell)
+        .and_then(|items| items.get_mut(item_index))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "grid item no longer exists"))?
+        .notes_id = Some(unique_id.clone());
+    Ok((unique_id, true, duplicate.then_some(old_path)))
+}
+
+fn item_notes_id_used_by_other(
+    current: &Arc<Mutex<SavedGrid>>,
+    target: &Arc<Mutex<SavedGrid>>,
+    target_cell: (i64, i64),
+    target_index: usize,
+    id: &str,
+) -> bool {
+    fn walk(
+        current: &Arc<Mutex<SavedGrid>>,
+        target: &Arc<Mutex<SavedGrid>>,
+        target_cell: (i64, i64),
+        target_index: usize,
+        id: &str,
+        visited: &mut HashSet<usize>,
+    ) -> bool {
+        if !visited.insert(Arc::as_ptr(current) as usize) {
+            return false;
+        }
+        let (matches, children) = {
+            let grid = current
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut matches = false;
+            let mut children = Vec::new();
+            for (&cell, items) in &grid.cells {
+                for (index, item) in items.iter().enumerate() {
+                    if item.notes_id.as_deref() == Some(id)
+                        && !(Arc::ptr_eq(current, target)
+                            && cell == target_cell
+                            && index == target_index)
+                    {
+                        matches = true;
+                    }
+                    if let CellValue::Grid(nested) = &item.content {
+                        children.push(Arc::clone(nested));
+                    }
+                }
+            }
+            (matches, children)
+        };
+        matches
+            || children
+                .iter()
+                .any(|child| walk(child, target, target_cell, target_index, id, visited))
+    }
+
+    walk(
+        current,
+        target,
+        target_cell,
+        target_index,
+        id,
+        &mut HashSet::new(),
+    )
 }
 
 fn valid_grid_id(id: &str) -> bool {
@@ -145,6 +266,8 @@ pub struct CellContent {
     labels_hidden: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notes_id: Option<String>,
 }
 
 impl From<CellValue> for CellContent {
@@ -153,6 +276,7 @@ impl From<CellValue> for CellContent {
             content,
             labels_hidden: false,
             description: String::new(),
+            notes_id: Some(new_grid_id()),
         }
     }
 }
@@ -198,6 +322,17 @@ impl CellContent {
         &self.description
     }
 
+    pub fn ensure_notes_id(&mut self) -> (String, bool) {
+        if let Some(id) = &self.notes_id {
+            if valid_grid_id(id) {
+                return (id.clone(), false);
+            }
+        }
+        let id = new_grid_id();
+        self.notes_id = Some(id.clone());
+        (id, true)
+    }
+
     pub fn from_path(path: PathBuf) -> Self {
         if SavedGrid::is_image_path(&path) {
             CellValue::Image(path).into()
@@ -239,6 +374,7 @@ impl CellContent {
     pub fn same_as(&self, other: &CellContent) -> bool {
         self.labels_hidden == other.labels_hidden
             && self.description == other.description
+            && self.notes_id == other.notes_id
             && match (&self.content, &other.content) {
                 (CellValue::Image(a), CellValue::Image(b))
                 | (CellValue::File(a), CellValue::File(b)) => a == b,
@@ -1064,7 +1200,8 @@ mod tests {
     };
 
     use super::{
-        grid_assets_folder, grid_folder, grids_root, valid_grid_id, CellKind, SaveError, SavedGrid,
+        CellKind, SaveError, SavedGrid, grid_assets_folder, grid_folder, grid_item_notes_path,
+        grids_root, valid_grid_id,
     };
 
     fn unique_file() -> PathBuf {
@@ -1118,12 +1255,14 @@ mod tests {
         let mut loaded: SavedGrid = serde_json::from_value(json).unwrap();
         assert!(!loaded.labels_at(0, 0));
         assert!(!loaded.labels_at(1, 0));
-        assert!(!loaded
-            .grid_at(1, 0)
-            .unwrap()
-            .lock()
-            .unwrap()
-            .labels_at(2, 0));
+        assert!(
+            !loaded
+                .grid_at(1, 0)
+                .unwrap()
+                .lock()
+                .unwrap()
+                .labels_at(2, 0)
+        );
         loaded.cycle_stack(0, 0, 1);
         assert!(loaded.labels_at(0, 0));
         assert_eq!(loaded.kind_at(0, 0), Some(CellKind::Audio));
@@ -1314,12 +1453,13 @@ mod tests {
     fn dimensional_children_have_no_fixed_count_or_coordinate_window() {
         let mut root = SavedGrid::new();
         for col in -64..64 {
-            assert!(root
-                .ensure_child_grid(col, 20)
-                .unwrap()
-                .lock()
-                .unwrap()
-                .is_empty());
+            assert!(
+                root.ensure_child_grid(col, 20)
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .is_empty()
+            );
         }
         for (col, row) in [
             (i64::MIN, i64::MIN),
@@ -1596,6 +1736,67 @@ mod tests {
         assert_eq!(assets, nested_folder.join("assets"));
         assert!(assets.is_dir());
 
+        fs::remove_dir_all(grids_root(&path)).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn item_notes_are_unique_per_stack_object_and_round_trip() {
+        let path = unique_file();
+        let root = Arc::new(Mutex::new(SavedGrid::new()));
+        {
+            let mut grid = root.lock().unwrap();
+            grid.push_file(0, 0, "same.txt".into());
+            grid.push_file(0, 0, "same.txt".into());
+            grid.push_file(1, 0, "same.txt".into());
+        }
+        let (top, top_new) = grid_item_notes_path(&path, &root, &root, (0, 0), 0).unwrap();
+        let (under, under_new) = grid_item_notes_path(&path, &root, &root, (0, 0), 1).unwrap();
+        let (other, other_new) = grid_item_notes_path(&path, &root, &root, (1, 0), 0).unwrap();
+        assert!(top_new && under_new && other_new);
+        assert_ne!(top, under);
+        assert_ne!(top, other);
+        assert_ne!(under, other);
+        fs::write(&top, "Top item\n").unwrap();
+        fs::write(&under, "Under item\n").unwrap();
+        fs::write(&other, "Other cell\n").unwrap();
+        root.lock().unwrap().save(&path).unwrap();
+        let loaded = Arc::new(Mutex::new(SavedGrid::load(&path).unwrap().unwrap()));
+        for (cell, index, expected) in [((0, 0), 0, &top), ((0, 0), 1, &under), ((1, 0), 0, &other)]
+        {
+            let (reloaded, new) =
+                grid_item_notes_path(&path, &loaded, &loaded, cell, index).unwrap();
+            assert!(!new);
+            assert_eq!(&reloaded, expected);
+        }
+
+        let duplicate = loaded.lock().unwrap().items_at(0, 0)[0].clone();
+        loaded.lock().unwrap().push_content(2, 0, duplicate);
+        let (copied_note, new) = grid_item_notes_path(&path, &loaded, &loaded, (2, 0), 0).unwrap();
+        assert!(new);
+        assert_ne!(copied_note, top);
+        assert_eq!(fs::read_to_string(&copied_note).unwrap(), "Top item\n");
+        fs::write(&copied_note, "Independent copy\n").unwrap();
+        assert_eq!(fs::read_to_string(&top).unwrap(), "Top item\n");
+
+        fs::remove_dir_all(grids_root(&path)).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn invalid_item_note_ids_cannot_escape_the_notes_folder() {
+        let path = unique_file();
+        let root = Arc::new(Mutex::new(SavedGrid::new()));
+        {
+            let mut grid = root.lock().unwrap();
+            grid.push_file(0, 0, "item.txt".into());
+            grid.cells.get_mut(&(0, 0)).unwrap()[0].notes_id = Some("../outside".to_owned());
+        }
+        let (note, new) = grid_item_notes_path(&path, &root, &root, (0, 0), 0).unwrap();
+        let expected_folder = grids_root(&path).join(".item-notes");
+        assert!(new);
+        assert_eq!(note.parent(), Some(expected_folder.as_path()));
+        assert!(valid_grid_id(note.file_stem().unwrap().to_str().unwrap()));
         fs::remove_dir_all(grids_root(&path)).unwrap();
         fs::remove_file(path).unwrap();
     }

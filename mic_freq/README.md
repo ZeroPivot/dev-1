@@ -20,9 +20,10 @@ mic_freq is the **Selenite Microphone Suite**: an offline voice-reactive
 PNGTuber studio with live signal analysis and noise gate calibration.
 It also includes a sandboxed, Turing-complete
 Rhai scripting runtime for live presentation automation. It is built with
-raylib and cpal. Microphone volume selects idle,
-talking, or loud talking artwork, and detected low/mid/high pitch can select a
-different open and closed-eye animation set. The Music Composer and Graphics
+raylib and cpal. microphone volume selects idle,
+talking, or loud talking artwork, and detected Default/Low/Mid/High pitch can
+select a different animation set. Default pitch has no Loud pose.
+The Music Composer and Graphics
 Studio are separate global Selenite tools, while Audio Studio focuses on live
 voice-driven artwork. It does not require an internet connection.
 
@@ -44,8 +45,9 @@ Scripts implement `update(input)` and return a map. Input fields expose `frame`,
 `pose`, `muted`, `gate_db`, and `loud_delta_db`. Optional output fields are
 `pose`, `band`, `bounce`, `scale`, `mirror`, `blink`, `gate_db`,
 `loud_delta_db`, and `gain_db`. Manual pose selection and mute take priority.
-Use `band: "auto"` to follow the detected pitch or `band: "global"` to use
-global artwork. `--check-script` exercises idle, Low, Mid, High, and muted
+Use `band: "auto"` to follow the detected pitch, `band: "default"`/`"low"`/
+`"mid"`/`"high"` to select a pitch profile, or `band: "global"` to use global
+artwork. `--check-script` exercises idle, Default, Low, Mid, High, and muted
 sample frames; it is a smoke test, not a check of every possible input.
 
 Rhai supplies variables, arithmetic, recursion, functions, loops, arrays and
@@ -146,21 +148,21 @@ sustained Mid or High pitch. It does not change volume sensitivity.
 
 ## Studio controls
 
-- Sliders adjust the noise gate, bounce strength (0-200%), avatar size, loud threshold, and independent Low/Mid/High voice gains. Detected low voices (below 160 Hz), mid voices (160-300 Hz), and high voices (above 300 Hz) receive their selected dB adjustment before the gate and loud threshold are evaluated. The input meter shows the resulting level in dBFS and the detected pitch.
-- The **Edit** button beside each Low/Mid/High gain opens an independent frequency-animation window. Configure that pitch band's gain, bounce, avatar size, mirroring and blinking, then select one of the Idle/Talking/Loud open or closed-eye artwork slots and drop an image into it. **Custom animation** starts off so existing global controls continue to apply; turning it on or moving a per-band animation control enables that override. Remove Selected returns an artwork slot to the global pose. Closing the editor reloads its artwork and settings into Audio Studio.
+- Sliders adjust the noise gate, bounce strength (0-200%), avatar size, loud threshold, and independent Default/Low/Mid/High voice gains. The bands are Default (160-220 Hz), Low (below 160 Hz), Mid (above 220 through 300 Hz), and High (above 300 Hz); the selected gain is applied before the gate and loud threshold. The input meter shows the resulting level in dBFS and the detected pitch.
+- The **Edit** button beside each pitch gain opens its independent animation window. Configure gain, bounce, avatar size, and mirroring, then select the available artwork slots. Low/Mid/High profiles support Idle/Talking/Loud and open/closed-eye artwork; Default supports Idle/Talking open/closed-eye artwork but has no Loud pose. **Custom animation** starts off so existing global controls continue to apply; turning it on or moving a per-band animation control enables that override. Remove Selected returns an artwork slot to the global pose. Closing the editor reloads its artwork and settings into Audio Studio.
 - **Help** or **F1** opens the in-app mic_freq guide. Its PNGTuber box section explains the capture-only mode and every exit shortcut.
 - Artwork and frequency editor controls use a fixed logical canvas that scales proportionally with their windows, so labels, buttons, sliders, and browse hit targets remain aligned at any size.
-- **Noise setup** measures three seconds of room noise; stay quiet. Then choose **Voice setup** and speak normally for five seconds. The observed pitch bands are adjusted toward 12 dB above the gate, within the gain sliders' limits; unobserved bands stay unchanged. Repeat while using other pitches if desired, then fine-tune the sliders and loud threshold.
+- **Noise setup** measures three seconds of room noise; stay quiet. Then choose **Voice setup** and follow its four five-second prompts: Default, Low, Mid, and High pitch. Each step records only its requested band. Stable voiced samples may be calibrated up to 14 dB below the gate; gains are set relative to the Default-band median, or 12 dB above the gate, whichever is higher (capped at 0 dBFS), within the slider limits. If any step lacks enough stable pitch samples, no gains change; watch the detected pitch, lower the gate, or raise microphone input and retry. Unpitched input continues to use 0 dB gain. Fine-tune the gains and loud threshold afterward.
 - The sidebar shows the currently active band and the detected fundamental pitch.
   Voice pitch uses an 80 ms window updated every 50 ms; the separate signal
   analyzer uses its own window and may report a different instantaneous pitch.
 - Checkboxes toggle microphone mute, horizontal mirroring, and automatic blinking.
-- **Auto / Idle / Talk / Loud** select microphone control or a manual pose. Mute always forces idle.
+- **Auto / Idle / Talk / Loud** select microphone control or a manual pose. The Loud button is hidden and key **3** is ignored while Default pitch is active. Mute always forces idle.
 - **Next input / reconnect** cycles available microphones and the system default. Capture failure does not close the app; manual poses still work.
 - Drop one avatar folder or pose image into the window to switch sets. **R** reloads edited artwork. Failed reloads preserve the current set.
 - Background swatches select green, magenta, or dark. **PNGTuber box** hides every control, meter, error, and the operating-system title bar/frame. Press **C** or click the canvas once to restore them.
 
-The gate ranges from -120 to 0 dBFS and defaults to -45 dBFS; talking starts 4 dB above it. Loud talking starts 24 dB above it by default, independently adjustable from 4 to 120 dB above the gate. It requires 180 ms of loud input while talking. Brief dips between syllables can slow confirmation without restarting it; isolated peaks do not trigger it, and idle never jumps directly to loud. Very high settings may be unreachable for your microphone, even with voice gain. Lower the loud threshold if your microphone never reaches the loud pose, or raise it if normal speech triggers loud too easily. Low, Mid and High voice gains each range from -18 to +18 dB and follow fundamental pitch, not speaking volume; raising your volume alone does not necessarily change bands. The pitch display and highlighted gain label show which band is detected. Brief unpitched input retains the last detected band's gain for up to 300 ms; longer dropouts use no frequency gain. Idle and mute use global artwork and animation. Smoothing and 4 dB hysteresis reduce flicker.
+The gate ranges from -120 to 0 dBFS and defaults to -45 dBFS; talking starts 4 dB above it. Loud talking starts 24 dB above it by default, independently adjustable from 4 to 120 dB above the gate. It requires one second of sustained loud input while talking for Low, Mid, and High; Default pitch always uses Talking rather than Loud artwork, and can blink using its closed-eye images. Brief dips between syllables can slow confirmation without restarting it; isolated peaks do not trigger it, and idle never jumps directly to loud. Very high settings may be unreachable for your microphone, even with voice gain. Lower the loud threshold if your microphone never reaches the loud pose, or raise it if normal speech triggers loud too easily. All four voice gains range from -18 to +18 dB and follow fundamental pitch, not speaking volume; raising your volume alone does not necessarily change bands. The pitch display and highlighted gain label show which band is detected. Brief unpitched input retains the last detected band's gain for up to 300 ms; longer dropouts use no frequency gain. Idle and mute use global artwork and animation. Smoothing and 15 Hz hysteresis around the band boundaries reduce flicker.
 
 Full-scene anti-aliasing uses 4-sample supersampling: the avatar and text render at twice the window's width and height before being smoothly downsampled. Avatar textures also use mipmaps and trilinear filtering. The render buffer follows window resizing; this avoids requesting a window MSAA mode that can fail on some GLX drivers.
 
@@ -182,6 +184,6 @@ The window itself is opaque: image transparency is composited onto the selected 
 
 ## Saved preferences
 
-Gate, loud sensitivity, Low/Mid/High voice gains, frequency-specific animation controls, bounce, size, mirror, blink, background, input device, and avatar folder save automatically after edits and on normal exit. Pitch-specific images remain in the selected avatar folder. Linux uses `$XDG_CONFIG_HOME/mic_freq/settings.json`, or `~/.config/mic_freq/settings.json`. Mute, manual pose, and PNGTuber-box mode are session-only; `--capture` enables the box at startup. `--device` and a folder argument override saved choices and become the new preferences.
+Gate, loud sensitivity, Default/Low/Mid/High voice gains, frequency-specific animation controls, bounce, size, mirror, blink, background, input device, and avatar folder save automatically after edits and on normal exit. Pitch-specific images remain in the selected avatar folder. Linux uses `$XDG_CONFIG_HOME/mic_freq/settings.json`, or `~/.config/mic_freq/settings.json`. Mute, manual pose, and PNGTuber-box mode are session-only; `--capture` enables the box at startup. `--device` and a folder argument override saved choices and become the new preferences.
 
 Existing alarm/timer/stopwatch and grid-launch source modules are preserved, but are not wired into this PNGTuber executable.

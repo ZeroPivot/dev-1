@@ -51,6 +51,21 @@ no other game language is supported.
 In the packaged build, run `./run.sh --game FILE.rb` from the bundle folder.
 Replace `.rb` with `.rbc` to run a compiled entry in either executable.
 
+## Resizing, fullscreen, and diagnostics
+
+`Selenite::Game.run` treats its `width:` and `height:` as a logical design
+canvas. The renderer scales the complete game and HUD uniformly to fit a
+resizable window, letterboxing when the window has a different aspect ratio.
+`game.width` and `game.height` remain the logical dimensions;
+`game.screen_width` and `game.screen_height` report the physical window size.
+`game.mouse` is mapped back into logical canvas coordinates, including when
+the pointer is in the letterbox margins.
+
+Press **F11** to toggle fullscreen and **F3** to show/hide the FPS, frame-time,
+and window-size overlay. Games using the raw raylib-bindings API can use the
+same approach; [Pong](../examples/games/pong.rb) demonstrates a resizable
+letterboxed viewport without the `Selenite::Game` helper.
+
 ## Compile and distribute Ruby bytecode
 
 Both scripting-enabled executables compile Ruby without running the source:
@@ -375,6 +390,25 @@ SELENITE_GAME_FRAMES=90 SELENITE_GAME_SCREENSHOT=pong.png selenite --game exampl
 
 ## Examples
 
+- [Complete playable examples catalog](../examples/games/README.md): platform
+  games, arcade action, persistence, multiplayer and grid-based games. These
+  source files are included in both portable Selenite packages.
+- [Bubble Vault](../examples/games/bubble_vault.rb): an original five-stage
+  bubble-shooter with hex-grid matching, falling clusters, a color queue, and
+  saved high scores. Add every bundled game as a Ruby cell with
+  [add_games_to_grid.rb](../examples/games/add_games_to_grid.rb), then choose
+  **Run as game** on a cell.
+- [Crystal Caverns](../examples/games/crystal_caverns.rb): a three-level
+  platform game with collectibles, patrolling enemies, lives, pause, and
+  persistent high scores.
+- [Starfall](../examples/games/starfall.rb): an arcade shooter with escalating
+  waves, enemy fire, power-ups, lives, pause, and persistent records.
+- [Clockwork Keep](../examples/games/clockwork_keep.rb): a four-room crate
+  puzzle with undo, room resets, move tracking, and a persistent completion
+  record.
+- [Brickbreaker](../examples/games/brickbreaker.rb): a 12-stage arcade game
+  with ball and paddle physics, breakable bricks, falling power-ups, and saved
+  high scores.
 - [Revenant World](../examples/games/revenant_world.rb): BSP rooms, streamed partitions labeled as revenants, persistent gems and player state, and checkpoints. See the [storage guide](game-storage.md).
 
 - [Gem Trail](../examples/games/gem_trail.rb): the [tutorial game](game-tutorial.md), with persistent pickups, restart, and optional image-cell levels.

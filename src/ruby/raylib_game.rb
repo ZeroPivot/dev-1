@@ -216,11 +216,31 @@ module Selenite
   class Game
     include Raylib
 
+    # Width and height are the logical canvas; the window may be resized.
     attr_reader :title, :width, :height, :fps, :frame, :elapsed
     attr_accessor :background
 
     def self.run(**options, &setup) = new(**options).run(&setup)
     def self.game_mode? = Raylib.GameMode?
+
+    def self.viewport_transform(window_width, window_height, canvas_width, canvas_height)
+      window_width, window_height, canvas_width, canvas_height =
+        [window_width, window_height, canvas_width, canvas_height].map { |value| Integer(value) }
+      if [window_width, window_height, canvas_width, canvas_height].any?(&:negative?) ||
+         [window_width, window_height, canvas_width, canvas_height].any?(&:zero?)
+        raise ArgumentError, "window and canvas dimensions must be positive"
+      end
+
+      scale = [window_width.to_f / canvas_width, window_height.to_f / canvas_height].min
+      [scale, (window_width - canvas_width * scale) / 2.0,
+       (window_height - canvas_height * scale) / 2.0]
+    end
+
+    def self.window_to_canvas(x, y, window_width, window_height, canvas_width, canvas_height)
+      scale, offset_x, offset_y =
+        viewport_transform(window_width, window_height, canvas_width, canvas_height)
+      [(Float(x) - offset_x) / scale, (Float(y) - offset_y) / scale]
+    end
 
     def initialize(title: "Selenite game", width: 960, height: 540, fps: 60,
                    background: Raylib::RAYWHITE, audio: true, resizable: true,
@@ -236,6 +256,7 @@ module Selenite
       @autosave = autosave
       @frame = 0
       @elapsed = 0.0
+      @show_diagnostics = false
       @textures = {}
       @storages = {}
       @networks = []
@@ -265,7 +286,14 @@ module Selenite
     def pressed?(key) = IsKeyPressed(key)
     def released?(key) = IsKeyReleased(key)
     def click?(button = MOUSE_BUTTON_LEFT) = IsMouseButtonPressed(button)
-    def mouse = GetMousePosition()
+    def mouse
+      position = GetMousePosition()
+      x, y = self.class.window_to_canvas(
+        position.x, position.y,
+        GetScreenWidth(), GetScreenHeight(), @width, @height
+      )
+      Vector2.create(x, y)
+    end
 
     # Arrow keys / WASD as a -1..1 vector.
     def axis
@@ -341,6 +369,8 @@ module Selenite
       SetTargetFPS(@fps)
       setup&.call(self)
       until @quit || WindowShouldClose()
+        ToggleFullscreen() if IsKeyPressed(KEY_F11)
+        @show_diagnostics = !@show_diagnostics if IsKeyPressed(KEY_F3)
         dt = GetFrameTime()
         @elapsed += dt
         @networks.each { |network| network.poll unless network.closed? }
@@ -348,6 +378,13 @@ module Selenite
         tick_timers(dt)
         BeginDrawing()
         ClearBackground(@background)
+        scale, offset_x, offset_y =
+          self.class.viewport_transform(GetScreenWidth(), GetScreenHeight(), @width, @height)
+        BeginMode2D(Camera2D.create(
+          offset: Vector2.create(offset_x, offset_y),
+          target: Vector2.create(0, 0),
+          zoom: scale
+        ))
         if @camera
           BeginMode2D(@camera)
           @hooks[:draw].each(&:call)
@@ -356,6 +393,14 @@ module Selenite
           @hooks[:draw].each(&:call)
         end
         @hooks[:draw_ui].each(&:call)
+        if @show_diagnostics
+          rect(8, 8, 236, 58, Fade(BLACK, 0.82))
+          text("FPS #{GetFPS()}  Frame #{(GetFrameTime() * 1000).round} ms",
+               16, 16, size: 15, color: RAYWHITE)
+          text("Window #{GetScreenWidth()}x#{GetScreenHeight()}  F3 hide",
+               16, 40, size: 13, color: SKYBLUE)
+        end
+        EndMode2D()
         EndDrawing()
         @frame += 1
       end

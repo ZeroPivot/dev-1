@@ -9,8 +9,8 @@ Selenite::Game.run(title: "Selenite Game", width: 960, height: 540,
 
   game.update do |elapsed|
     player += game.axis.normalize * (200 * [elapsed, 0.05].min)
-    player.x = player.x.clamp(14, game.screen_width - 14)
-    player.y = player.y.clamp(120, game.screen_height - 14)
+    player.x = player.x.clamp(14, game.width - 14)
+    player.y = player.y.clamp(120, game.height - 14)
     if game.pressed?(Raylib::KEY_SPACE)
       state.update(0) { |record| record["score"] += 1 }
       game.save

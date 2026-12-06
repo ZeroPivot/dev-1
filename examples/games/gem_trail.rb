@@ -81,16 +81,16 @@ Selenite::Game.run(title: "Gem Trail", width: 960, height: 600,
     end
 
     g.camera.target = player
-    g.camera.offset = Raylib::Vector2.create(g.screen_width / 2.0, g.screen_height / 2.0)
+    g.camera.offset = Raylib::Vector2.create(g.width / 2.0, g.height / 2.0)
   end
 
   g.draw do
     # Draw only nearby floor lines. All positions here are world coordinates.
     tile = GemTrail::TILE
-    left = ((player.x - g.screen_width / 2.0) / tile).floor - 1
-    right = ((player.x + g.screen_width / 2.0) / tile).ceil + 1
-    top = ((player.y - g.screen_height / 2.0) / tile).floor - 1
-    bottom = ((player.y + g.screen_height / 2.0) / tile).ceil + 1
+    left = ((player.x - g.width / 2.0) / tile).floor - 1
+    right = ((player.x + g.width / 2.0) / tile).ceil + 1
+    top = ((player.y - g.height / 2.0) / tile).floor - 1
+    bottom = ((player.y + g.height / 2.0) / tile).ceil + 1
     color = Raylib.Fade(Raylib::SKYBLUE, 0.15)
     (left..right).each { |col| Raylib.DrawLine(col * tile, top * tile, col * tile, bottom * tile, color) }
     (top..bottom).each { |row| Raylib.DrawLine(left * tile, row * tile, right * tile, row * tile, color) }
@@ -113,7 +113,7 @@ Selenite::Game.run(title: "Gem Trail", width: 960, height: 600,
 
   g.draw_ui do
     # HUD coordinates belong to the screen and are not moved by the camera.
-    g.rect(0, 0, g.screen_width, 104, Raylib.Fade(Raylib::BLACK, 0.8))
+    g.rect(0, 0, g.width, 104, Raylib.Fade(Raylib::BLACK, 0.8))
     g.text("GEM TRAIL   #{collected.length} / #{pickups.length} gems", 18, 12,
            size: 26, color: Raylib::GOLD)
     g.text("WASD / arrows: move    R: restart    Esc: save and quit", 18, 45,
@@ -125,11 +125,11 @@ Selenite::Game.run(title: "Gem Trail", width: 960, height: 600,
     hint = nearest ? "Nearest gem: (#{nearest[:col]}, #{nearest[:row]})   You: (#{(player.x / GemTrail::TILE).round(1)}, #{(player.y / GemTrail::TILE).round(1)})" : "All gems found! Press R for a new run."
     g.text(hint, 18, 75, size: 18, color: Raylib::SKYBLUE)
     if g.elapsed < message_until
-      g.text(message, 18, g.screen_height - 32, size: 18, color: Raylib::RAYWHITE)
+      g.text(message, 18, g.height - 32, size: 18, color: Raylib::RAYWHITE)
     end
     if remaining.empty?
-      g.rect(0, g.screen_height / 2 - 38, g.screen_width, 76, Raylib.Fade(Raylib::BLACK, 0.8))
-      g.text("LEVEL COMPLETE", g.screen_width / 2, g.screen_height / 2 - 15,
+      g.rect(0, g.height / 2 - 38, g.width, 76, Raylib.Fade(Raylib::BLACK, 0.8))
+      g.text("LEVEL COMPLETE", g.width / 2, g.height / 2 - 15,
              size: 30, color: Raylib::GOLD, center: true)
     end
   end

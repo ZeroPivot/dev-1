@@ -54,17 +54,20 @@ six global open/closed pose slots. The same in-app browser is available in each
 frequency window. Selecting a file copies it into the avatar folder with the
 correct pose name; dropping a file remains supported.
 
-Pitch-specific poses use a `low_`, `mid_`, or `high_` prefix:
-`low_idle.png`, `mid_talking.png`, `high_loud.png`, and matching `_blink`
-variants such as `low_talking_blink.png`. They accept every image format listed
-above. Missing frequency poses use the global pose; missing closed-eye frequency
-poses use that frequency's open pose.
+Pitch-specific poses use a `default_`, `low_`, `mid_`, or `high_` prefix:
+`default_idle.png`, `low_idle.png`, `mid_talking.png`, `high_loud.png`, and
+matching `_blink` variants such as `low_talking_blink.png`. Default supports
+Idle/Talking open/closed-eye artwork but never uses Loud artwork. Other bands
+support all poses and open/closed-eye art. Missing frequency poses use the global pose; missing
+closed-eye frequency poses use that frequency's open pose.
 Loud speech in Low uses `low_loud` and its optional `low_loud_blink`. Without a
 Low Loud pose, the studio uses the global Loud pose and its optional blink.
-Low is first detected below 160 Hz;
-once selected it holds through small pitch rises below 170 Hz. The Low gain
-slider adjusts volume sensitivity. **Extra Low hold** adds 0–1000 ms (default
-0) to the normal pitch confirmation time only when leaving Low for Mid or High.
+Default pitch is 160–220 Hz, Low is below 160 Hz, Mid is above 220 through
+300 Hz, and High is above 300 Hz. Low is first detected below 160 Hz and once
+selected holds through rises below 175 Hz; Default and Mid also use 15 Hz
+hysteresis around their boundaries. The Default gain slider adjusts volume
+sensitivity. **Extra Low hold** adds 0–1000 ms (default 0) to the normal pitch
+confirmation time when leaving Low for another band.
 It does not change gain, pitch boundaries, or how quickly silence returns to Idle.
 Images chosen for different bands are stored separately under their band-prefixed
 names, even if the original files have the same name. Changing one band's slot
@@ -86,18 +89,18 @@ Audio Studio focused on microphone-driven PNGTuber presentation.
 | F1 | Open/close the in-app mic_freq Help tab |
 | M | Mute microphone animation (forces idle) |
 | 0 | Automatic microphone-driven pose |
-| 1 / 2 / 3 | Force idle / talking / loud pose |
+| 1 / 2 / 3 | Force idle / talking / loud pose; Default hides the Loud button and ignores key 3 |
 | B | Toggle bounce off / normal strength |
 | X | Mirror avatar horizontally |
 | Esc | Quit and save preferences |
 
-Hotkeys work only while the app has keyboard focus. The mouse-accessible sidebar includes pose selection, gate/Low/Mid/High gain/loud-threshold/bounce/size sliders, mute/mirror/blink checkboxes, background swatches, device selection, calibration, Help, and PNGTuber-only capture. The studio opens at 1280 x 960 and scales its entire 340-logical-pixel sidebar and hit areas together down to its 960 x 720 minimum.
+Hotkeys work only while the app has keyboard focus. The mouse-accessible sidebar includes pose selection, gate/Default/Low/Mid/High gain/loud-threshold/bounce/size sliders, mute/mirror/blink checkboxes, background swatches, device selection, calibration, Help, and PNGTuber-only capture. The studio opens at 1280 x 960 and scales its entire 340-logical-pixel sidebar and hit areas together down to its 960 x 720 minimum.
 
-The gate ranges from -120 to 0 dBFS and defaults to -45 dBFS. Talking starts at gate + 4 dB and returns to idle below the gate. Loud talking requires 180 ms of confirmation above gate + 24 dB by default and returns to talking 4 dB below its entry threshold. A brief dip subtracts time from confirmation; if the smoothed volume falls below threshold, confirmation starts over. Idle enters talking first, even for loud input. The loud-threshold slider adjusts that offset from 4 to 120 dB without changing the gate; raise it if normal speech reaches loud too easily. Very high thresholds can exceed the level your microphone and voice gain can produce, preventing the corresponding pose from appearing. Volume smoothing reduces flicker. Mute overrides both microphone input and forced poses; it does not mute the system microphone or OBS audio.
+The gate ranges from -120 to 0 dBFS and defaults to -45 dBFS. Talking starts at gate + 4 dB and returns to idle below the gate. Loud talking requires one second of sustained confirmation above gate + 24 dB by default, for all pitch bands, and returns to talking 4 dB below its entry threshold. A brief dip subtracts time from confirmation; if the smoothed volume falls below threshold, confirmation starts over. Idle enters talking first, even for loud input. The loud-threshold slider adjusts that offset from 4 to 120 dB without changing the gate; raise it if normal speech reaches loud too easily. Very high thresholds can exceed the level your microphone and voice gain can produce, preventing the corresponding pose from appearing. Volume smoothing reduces flicker. Mute overrides both microphone input and forced poses; it does not mute the system microphone or OBS audio.
 
 Each state bounces continuously with smoothly changing strength. At 100%, idle rises up to 3 logical pixels, talking 16, and loud talking 30. Strength can be set from 0 to 200%. The avatar reserves bounce headroom, scales with the window, and preserves aspect ratio. Blink art switches without changing bounce phase.
 
-The image choice depends on microphone loudness after the selected frequency response is applied. Low fundamental pitches below 160 Hz use **Low voice gain**, pitches from 160 through 300 Hz use **Mid voice gain**, and higher pitches use **High voice gain**. These are pitch ranges, not quiet/medium/loud volume levels: speaking louder does not necessarily change the selected band. Each adjustment ranges from -18 to +18 dB. Brief pitch dropouts retain the last detected band's gain for up to 300 ms; longer unpitched input uses the raw level and global artwork. Idle and mute use global artwork and animation. This allows different sensitivity for deeper, mid-range, and brighter voices without recording or transcribing speech.
+The image choice depends on microphone loudness after the selected frequency response is applied. Default pitches from 160 through 220 Hz use **Default voice gain**, Low pitches below 160 Hz use **Low voice gain**, Mid pitches above 220 through 300 Hz use **Mid voice gain**, and higher pitches use **High voice gain**. These are pitch ranges, not quiet/medium/loud volume levels: speaking louder does not necessarily change the selected band. Each adjustment ranges from -18 to +18 dB. Selecting Low requires a stable pitch for at least 750 ms; other band changes require 250 ms (400 ms while loud). A 15 Hz overlap around band boundaries helps prevent pitch jitter from rapidly changing the selected gain. Default pitch always uses Talking rather than Loud artwork, and blinking works when the corresponding closed-eye art is present. Brief pitch dropouts retain the last detected band's gain for up to 300 ms; longer unpitched input uses the raw level and global artwork. Idle and mute use global artwork and animation.
 
 The sidebar shows the detected voice pitch and highlights its gain slider, using an 80 ms
 window updated every 50 ms. Low-frequency rumble is reduced for pitch detection.
@@ -105,14 +108,16 @@ The signal analyzer uses a separate window, so its
 instantaneous pitch can differ. Pitch is not detected for unvoiced speech or
 noise; a missing band-specific pose uses the corresponding global pose.
 
-Click **Edit** beside a Low, Mid, or High gain slider to open a separate
-frequency window. That window configures the band's gain, bounce, avatar size,
-mirroring and blinking. Select Idle/Talking/Loud open or closed-eye artwork and
-drop any supported image into that slot. The editor stores frequency artwork
+Click **Edit** beside a pitch gain slider to open its separate frequency
+window. That window configures the band's gain, bounce, avatar size, and
+mirroring and blinking. Low/Mid/High editors configure Idle/Talking/Loud open
+or closed-eye artwork; the Default editor exposes Idle/Talking open or
+closed-eye artwork but no Loud pose. Drop any supported image into a slot. The
+editor stores frequency artwork
 beside the other avatar images and uses the same case-insensitive image names.
 Custom animation starts off, preserving the global bounce, size, mirror and
 blink settings. Turning it on (or changing one of its motion controls) enables
-the Low/Mid/High-specific presentation override without changing pitch artwork.
+the pitch-specific presentation override without changing pitch artwork.
 Multiple frequency editor windows can remain open; closing one reloads Audio
 Studio.
 
@@ -213,7 +218,7 @@ UI displays an em dash instead of a false result.
 
 Click **Noise setup** and remain quiet for three seconds. The gate is set 6 dB above the highest measured room-noise level, within the supported range. Avoid tapping the microphone during calibration.
 
-Next, click **Voice setup** and speak normally for five seconds. Each band with at least six detected pitch measurements above the gate is adjusted so its median measured level is 12 dB above the gate, limited to -18 through +18 dB. Bands without enough measurements remain unchanged; repeat using other pitches to calibrate them. The result names the bands changed. If not enough pitch is detected, check the microphone, lower the gate if necessary, and try again. Both setups require fresh microphone audio and save only after successful completion. Fine-tune the gains and loud threshold afterward; high thresholds or gain limits may prevent the desired pose.
+Next, click **Voice setup** and follow its four five-second prompts: speak in the Default (160–220 Hz), Low, Mid, and High pitch bands. Each step records only its requested band. Stable voiced samples up to 14 dB below the gate are accepted because the available gain can still bring them above the talking threshold. After at least six fresh samples per step, all four band gains target the Default-band median or 12 dB above the gate, whichever is higher (capped at 0 dBFS), limited to -18 through +18 dB. If a step is missed, no gains change; watch the detected pitch, lower the gate, or raise microphone input and retry. Unpitched input continues to use 0 dB gain. Both setups require fresh microphone audio and save only after successful completion. Fine-tune the gains and loud threshold afterward; high thresholds or gain limits may prevent the desired pose.
 
 See [OBS setup](README.md#obs-setup) for capture and chroma-key steps. PNGTuber box hides all in-app UI, errors, and the operating-system window frame, including microphone and reload failures. Return to the studio with **C** or by clicking the avatar box once to diagnose a problem. The window has no native transparent-background mode; PNG alpha is composited onto the chosen background.
 
@@ -223,10 +228,11 @@ Run `cargo run -p mic_freq -- --help` for launch options. A folder argument or `
 `--version` prints the installed `mic_freq` package version without opening a
 window or microphone.
 
-Preferences, including Low/Mid/High voice gains, save after changes and on normal exit using an atomic file replacement. Linux stores them at `$XDG_CONFIG_HOME/mic_freq/settings.json`, defaulting to `~/.config/mic_freq/settings.json`. Delete that file while the app is closed to reset preferences. Mute, forced poses, and capture mode are not restored on startup.
+Preferences, including Default/Low/Mid/High voice gains, save after changes and on normal exit using an atomic file replacement. Linux stores them at `$XDG_CONFIG_HOME/mic_freq/settings.json`, defaulting to `~/.config/mic_freq/settings.json`. Delete that file while the app is closed to reset preferences. Mute, forced poses, and capture mode are not restored on startup.
 
-The same preferences file also stores independent Low/Mid/High animation
-settings. Use `--frequency low`, `--frequency mid`, or `--frequency high` to
+The same preferences file also stores independent Default/Low/Mid/High animation
+settings. Use `--frequency default`, `--frequency low`, `--frequency mid`, or
+`--frequency high` to
 open an editor directly, optionally followed by the avatar folder.
 
 This executable focuses on PNGTuber streaming. Existing time-tool and grid-launch source modules remain in the repository but are not connected to its UI. Webcam face tracking, Live2D/VRM models, animated GIF playback, global hotkeys, and direct OBS control are outside its current capabilities.

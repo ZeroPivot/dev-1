@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "excluded_source_directories": [
+    "dist-game-v20",
+    "target"
+  ],
+  "documents": [
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "dfa168de60b0a099ef1b42d0cb38fad6f3f2924d3082cb5e0a4f21a69a6443fe"
+    },
+    {
+      "path": "README.md",
+      "sha256": "3ed564fce06468ad56eab87c4c9bf1b2b8a18031301f558660f6c092bfe5dd4f"
+    },
+    {
+      "path": "docs/cas.md",
+      "sha256": "9d4487c522ad9de4cfc7fe4decb83e04f0c193f441a811b764000e780528e846"
+    },
+    {
+      "path": "docs/executables.md",
+      "sha256": "36de586e3038efe84b5f2c995389b2907fe82acf5f7c0697254bef64d25b1087"
+    },
+    {
+      "path": "docs/game-storage.md",
+      "sha256": "69415271a402b1ebbb89f2a54a43ad50391758e7b4d58d9ffd590e11530f57fd"
+    },
+    {
+      "path": "docs/game-tutorial.md",
+      "sha256": "45bcdd218ce7ff9d2924840f1959f974a981fa2b0f64031c69a6c9edc6161023"
+    },
+    {
+      "path": "docs/game.md",
+      "sha256": "5f64458d16d369c6571311e540dea6d5461016c3cc3974159b2fefd334afb7a7"
+    },
+    {
+      "path": "docs/graphics-studio.md",
+      "sha256": "fbbc7761989c70e2f01a01f4bb5b3a7090d77d2dd0345337d488f491d39ce419"
+    },
+    {
+      "path": "docs/ide.md",
+      "sha256": "504db98d038363a5b66a3f68cadddfd209daaca572d1b030c2cad952ac874df6"
+    },
+    {
+      "path": "docs/inventory.md",
+      "sha256": "9da289802362c855b1da202e47ab2e565c32020a892003a3c8a5ad34824277dc"
+    },
+    {
+      "path": "docs/linux-appliance.md",
+      "sha256": "0ced074d4403dcbb561a4bf1ec829868e23fff26088c216ff2dd170fa5332a63"
+    },
+    {
+      "path": "docs/manual.md",
+      "sha256": "e5005326bf7ad848af7142a03b425b2479a20b941979508b0820d799db67c847"
+    },
+    {
+      "path": "docs/networking.md",
+      "sha256": "faea50449590765cc6f616aa3c6947d58586b964d9d0e9b3b03f52246aeccded"
+    },
+    {
+      "path": "docs/packaging.md",
+      "sha256": "86d9fb7eac868a572dc4d364303300c03edf1d9ac878e226038cf10529de4d6d"
+    },
+    {
+      "path": "docs/plugins.md",
+      "sha256": "bab8026ce00eda6c457a1c4815e17345ce54b5b0f5c104fb6bbd8effdba83112"
+    },
+    {
+      "path": "docs/projects.md",
+      "sha256": "223fb95dfe97f2e53e0fb6020651822f78b1502c99b69693314637623cde59b8"
+    },
+    {
+      "path": "docs/raylib-api.md",
+      "sha256": "29e9b7580f089b92364f277045c0dd2410bb2bdfdfb318fe06a6b9eb13384c14"
+    },
+    {
+      "path": "docs/raylib-native.md",
+      "sha256": "763523db35b7c345deb4ae69b955491923d79af0c808787df36ecee821401827"
+    },
+    {
+      "path": "docs/selenite-game.md",
+      "sha256": "e3c7c303541f3c483db6f155951fdb8a4854773c5e42f5d8b196c72d4051cc09"
+    },
+    {
+      "path": "examples/games/README.md",
+      "sha256": "2dc4850fe255e1850e6d7da7ac26ed6f0bcb9d95372b7c8023b9c7c2031da099"
+    },
+    {
+      "path": "examples/mic_freq/README.md",
+      "sha256": "c7cbd6f3ac07ed27250738bc5b7bdfce53b286abdc77582b04b661d651303c67"
+    },
+    {
+      "path": "examples/second-life/README.md",
+      "sha256": "046e29d68d8ee79561fc1b43508b20a02a6ef0abb0b0321ae8076276755ab2bf"
+    },
+    {
+      "path": "mic_freq/MANUAL.md",
+      "sha256": "00cdc21f85a3432f7aff0023dd6aad41880858e76509d850ea0f3f2b32abea24"
+    },
+    {
+      "path": "mic_freq/README.md",
+      "sha256": "a3e483721c031181d1ca8ef07f5baaeb98c7353df99e34a089ed01c7e5ab8463"
+    },
+    {
+      "path": "partitioned_array/HTTPS_FCMPA_README.md",
+      "sha256": "8f4d58202b8e7208a3950e97e3fabfb829cf3c7f8d30fb8e88744b5de0247def"
+    },
+    {
+      "path": "partitioned_array/README.md",
+      "sha256": "fc566d5c6cf357b22c51e05ee005d01fe5655dc2dc33eab7f4bd2f66d9ce811e"
+    },
+    {
+      "path": "partitioned_array/README_https.md",
+      "sha256": "8f4d58202b8e7208a3950e97e3fabfb829cf3c7f8d30fb8e88744b5de0247def"
+    },
+    {
+      "path": "partitioned_array_rs/README.md",
+      "sha256": "c2fc238b7dc1838a209a45d008d1bddf5d0509bd7838a5528d34c16101bee2bf"
+    },
+    {
+      "path": "rustby/README.md",
+      "sha256": "d394c91dbfeffae501c542d316786a411e7f4b5672732e4f01417281d3a9c890"
+    },
+    {
+      "path": "rustby/licenses/README.md",
+      "sha256": "545d432041cd9d63280dafafc49b923fba07862b7f081a63b61c57f4af4731bd"
+    },
+    {
+      "path": "rustby/out/demo/RUSTBY.md",
+      "sha256": "d394c91dbfeffae501c542d316786a411e7f4b5672732e4f01417281d3a9c890"
+    },
+    {
+      "path": "rustby/out/demo/licenses/README.md",
+      "sha256": "545d432041cd9d63280dafafc49b923fba07862b7f081a63b61c57f4af4731bd"
+    },
+    {
+      "path": "rustby/out/demo/licenses/minimal-lexical-0.2.1/LICENSE.md",
+      "sha256": "dbe1fff0fb1314b6af94f161511406275cf01c5a32441fbf24528a57a051d599"
+    },
+    {
+      "path": "rustby/out/demo/rust-project/runtime/README.md",
+      "sha256": "d394c91dbfeffae501c542d316786a411e7f4b5672732e4f01417281d3a9c890"
+    },
+    {
+      "path": "rustby/out/demo/rust-project/runtime/licenses/README.md",
+      "sha256": "545d432041cd9d63280dafafc49b923fba07862b7f081a63b61c57f4af4731bd"
+    }
+  ]
+}

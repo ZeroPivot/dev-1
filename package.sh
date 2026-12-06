@@ -33,8 +33,59 @@ if [[ "${VERIFY}" == true ]]; then
         printf 'Verification requires Python 3.11 or newer.\n' >&2; exit 1;
     }
 fi
-
 cd "${SCRIPT_DIR}"
+RUBY="${SELENITE_RUBY:-$(command -v ruby || true)}"
+if [[ -z "${RUBY}" || ! -x "${RUBY}" ]]; then
+    printf 'Ruby is required. Set SELENITE_RUBY to a working executable.\n' >&2
+    exit 1
+fi
+if [[ -n "${OUTPUT_DIR}" ]]; then
+    DIST_DIR="$("${RUBY}" -e 'puts File.expand_path(ARGV.fetch(0))' "${OUTPUT_DIR}")"
+fi
+"${RUBY}" -rjson - "${DIST_DIR}" "${SCRIPT_DIR}" <<'RUBY'
+destination, source = ARGV.map { |path| File.expand_path(path) }
+abort "Refusing to replace a symlink output directory" if File.symlink?(destination)
+
+def canonical(path)
+  missing = []
+  cursor = path
+  until File.exist?(cursor) || File.symlink?(cursor)
+    parent = File.dirname(cursor)
+    abort "Invalid distribution path: #{path}" if parent == cursor
+    missing.unshift(File.basename(cursor))
+    cursor = parent
+  end
+  File.join(File.realpath(cursor), *missing)
+end
+
+source = File.realpath(source)
+destination = canonical(destination)
+abort "Refusing an unsafe distribution path" if destination == "/" || destination == source || source.start_with?(destination + "/")
+if destination.start_with?(source + "/")
+  relative = destination.delete_prefix(source + "/")
+  allowed = %w[dist dist-game].include?(relative) || relative.match?(/\Adist-(?:game-)?v[0-9]+\z/)
+  abort "Refusing to replace an output directory inside the source tree" unless allowed
+end
+if File.exist?(destination)
+  info = File.join(destination, "package-info.json")
+  abort "Refusing to replace a directory without Selenite package metadata" unless File.file?(info) && %w[selenite selenite-game].include?(JSON.parse(File.read(info))["name"])
+end
+RUBY
+mic_freq_inputs_sha256() {
+    (
+        cd "${SCRIPT_DIR}"
+        {
+            printf '%s\0' Cargo.toml Cargo.lock rust-toolchain.toml package.sh mic_freq/Cargo.toml mic_freq/README.md mic_freq/MANUAL.md
+            find mic_freq/src mic_freq/assets examples/mic_freq -type f -print0
+        } | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}'
+    )
+}
+game_examples_sha256() {
+    (
+        cd "${SCRIPT_DIR}"
+        find examples/games -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}'
+    )
+}
 command -v cargo >/dev/null || { printf 'Packaging requires Cargo to update dependencies.\n' >&2; exit 1; }
 echo "=== Updating Cargo dependencies for Selenite and mic_freq ==="
 cargo update --manifest-path "${SCRIPT_DIR}/Cargo.toml"
@@ -42,20 +93,11 @@ echo "=== Updating Cargo dependencies for Rustby ==="
 cargo update --manifest-path "${SCRIPT_DIR}/rustby/Cargo.toml"
 
 echo "=== Building Selenite with embedded Ruby scripting ==="
-RUBY="${SELENITE_RUBY:-$(command -v ruby)}"
-if [[ -z "${RUBY}" || ! -x "${RUBY}" ]]; then
-    printf 'Ruby is required. Set SELENITE_RUBY to a working executable.\n' >&2
-    exit 1
-fi
 RUBY_LIBDIR="${SELENITE_RUBY_LIBDIR:-$("${RUBY}" -rrbconfig -e 'puts RbConfig::CONFIG["libdir"]')}"
 export LD_LIBRARY_PATH="${RUBY_LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export LIBRARY_PATH="${RUBY_LIBDIR}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
 RUBY="${SELENITE_RUBY:-$("${RUBY}" -rrbconfig -e 'puts RbConfig.ruby')}"
 export RUBY
-if [[ -n "${OUTPUT_DIR}" ]]; then
-    DIST_DIR="$("${RUBY}" -e 'puts File.expand_path(ARGV.fetch(0))' "${OUTPUT_DIR}")"
-fi
-"${RUBY}" -rjson -e 'destination, source = ARGV.map { |path| File.expand_path(path) }; abort "Refusing an unsafe distribution path" if destination == "/" || destination == source || source.start_with?(destination + "/") || File.symlink?(destination); if File.exist?(destination); info = File.join(destination, "package-info.json"); abort "Refusing to replace a directory without Selenite package metadata" unless File.file?(info) && %w[selenite selenite-game].include?(JSON.parse(File.read(info))["name"]); end' "${DIST_DIR}" "${SCRIPT_DIR}"
 RUBY_INCLUDE_PATH="${SELENITE_RUBY_INCLUDE_PATH:-$("${RUBY}" -rrbconfig -rshellwords -e 'puts Shellwords.split(RbConfig::CONFIG["CPPFLAGS"]).grep(/\A-I./).map { |flag| flag.delete_prefix("-I") }.join(":")')}"
 if [[ -n "${RUBY_INCLUDE_PATH}" ]]; then
     export CPATH="${RUBY_INCLUDE_PATH}${CPATH:+:${CPATH}}"
@@ -240,19 +282,17 @@ if [[ "${APP_NAME}" == "selenite" ]]; then
     "${DIST_DIR}/selenite" --new-project "${DIST_DIR}/examples/projects/starter"
 fi
 
-"${RUBY}" -rjson -e 'name, version, api_file, mic_version = ARGV; full = name == "selenite"; binaries = full ? ["selenite", "selenite-game", "mic_freq/mic_freq"] : ["selenite-game"]; api = JSON.parse(File.read(api_file)); components = full ? { mic_freq: { version: mic_version, binary: "mic_freq/mic_freq", launcher: "mic_freq/mic_freq", shell_shim: "run-mic-freq.sh", assets: "mic_freq/assets", manuals: ["mic_freq/README.md", "mic_freq/MANUAL.md"], examples: "mic_freq/examples" } } : {}; channel = version.include?("-rc.") ? "release_candidate" : "stable"; native_video = full && ENV["SELENITE_NATIVE_VIDEO"] == "1"; puts JSON.pretty_generate(schema: 1, name: name, version: version, release_channel: channel, binaries: binaries, scripting: true, ruby_version: RUBY_VERSION, ruby_platform: RUBY_PLATFORM, components: components, capabilities: { ide: full, projects: true, project_checks: true, suite_menu: full, scale_menu: full, quick_open: full, terminal_tabs: full, asset_diagnostics: full, audio_presets: full, audio_composer: full, chiptunes: full, wav_audio_import_export: full, ogg_audio_import: full, midi_import: full, music_theory: full, pitch_analysis: full, harmonic_analysis: full, rhythm_analysis: full, live_audio_analysis: full, microphone_tools: full, pitch_tuner: full, frequency_spectrum: full, input_diagnostics: full, guided_mic_calibration: full, microphone_scripting: full, mic_freq_turing_complete: full, graphics_studio: full, image_layers: full, image_filters: full, animated_gif: full, video_tools: full, native_video: native_video, portable_ffmpeg: full, pngtuber_graphics: full, computer_algebra: full, symbolic_math: full, numerical_linear_algebra: full, cas_notebook: full, direct_suite_launch: full, embedded_terminal: full, mic_freq: full, linux_host: full, linux_appliance: full, native_raylib_functions: api.fetch("functions").size, direct_executables: full, shell_shims: full, rustby_sdk: true, complete_documentation: true })' "${APP_NAME}" "${VERSION}" "${SCRIPT_DIR}/src/ruby/raylib_api.json" "${MIC_FREQ_VERSION}" > "${DIST_DIR}/package-info.json"
+MIC_FREQ_INPUTS_SHA256="$(mic_freq_inputs_sha256)"
+GAME_EXAMPLES_SHA256="$(game_examples_sha256)"
+"${RUBY}" -rjson -e 'name, version, api_file, mic_version, mic_inputs_sha256, game_examples_sha256 = ARGV; full = name == "selenite"; binaries = full ? ["selenite", "selenite-game", "mic_freq/mic_freq"] : ["selenite-game"]; api = JSON.parse(File.read(api_file)); components = { game_examples: { path: "examples/games", build_input_sha256: game_examples_sha256 } }; components[:mic_freq] = { version: mic_version, build_input_sha256: mic_inputs_sha256, binary: "mic_freq/mic_freq", launcher: "mic_freq/mic_freq", shell_shim: "run-mic-freq.sh", assets: "mic_freq/assets", manuals: ["mic_freq/README.md", "mic_freq/MANUAL.md"], examples: "mic_freq/examples" } if full; channel = version.include?("-rc.") ? "release_candidate" : "stable"; native_video = full && ENV["SELENITE_NATIVE_VIDEO"] == "1"; puts JSON.pretty_generate(schema: 1, name: name, version: version, release_channel: channel, binaries: binaries, scripting: true, ruby_version: RUBY_VERSION, ruby_platform: RUBY_PLATFORM, components: components, capabilities: { ide: full, projects: true, project_checks: true, suite_menu: full, scale_menu: full, quick_open: full, terminal_tabs: full, asset_diagnostics: full, audio_presets: full, audio_composer: full, chiptunes: full, wav_audio_import_export: full, ogg_audio_import: full, midi_import: full, music_theory: full, pitch_analysis: full, harmonic_analysis: full, rhythm_analysis: full, live_audio_analysis: full, microphone_tools: full, pitch_tuner: full, frequency_spectrum: full, input_diagnostics: full, guided_mic_calibration: full, microphone_scripting: full, mic_freq_turing_complete: full, graphics_studio: full, image_layers: full, image_filters: full, animated_gif: full, video_tools: full, native_video: native_video, portable_ffmpeg: full, pngtuber_graphics: full, computer_algebra: full, symbolic_math: full, numerical_linear_algebra: full, cas_notebook: full, qr_code_generation: full, direct_suite_launch: full, embedded_terminal: full, mic_freq: full, linux_host: full, linux_appliance: full, native_raylib_functions: api.fetch("functions").size, direct_executables: full, shell_shims: full, rustby_sdk: true, complete_documentation: true })' "${APP_NAME}" "${VERSION}" "${SCRIPT_DIR}/src/ruby/raylib_api.json" "${MIC_FREQ_VERSION}" "${MIC_FREQ_INPUTS_SHA256}" "${GAME_EXAMPLES_SHA256}" > "${DIST_DIR}/package-info.json"
 
 echo "=== Creating portable tarball ==="
 cd "${SCRIPT_DIR}"
 TARBALL="${APP_NAME}-${VERSION}-portable.tar.gz"
 tar -czf "${TARBALL}" -C "${DIST_DIR}" .
-CHECKSUM_ARCHIVES=()
-for name in selenite selenite-game; do
-    archive="${name}-${VERSION}-portable.tar.gz"
-    if [[ -f "${archive}" ]]; then CHECKSUM_ARCHIVES+=("${archive}"); fi
-done
-sha256sum "${CHECKSUM_ARCHIVES[@]}" > "selenite-${VERSION}-SHA256SUMS.tmp"
+sha256sum "${TARBALL}" > "selenite-${VERSION}-SHA256SUMS.tmp"
 mv "selenite-${VERSION}-SHA256SUMS.tmp" "selenite-${VERSION}-SHA256SUMS"
+sha256sum "${TARBALL}" > "${TARBALL}.sha256"
 
 if [[ "${VERIFY}" == true ]]; then
     echo "=== Verifying relocated portable archive ==="

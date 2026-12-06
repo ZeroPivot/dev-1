@@ -27,7 +27,7 @@ Selenite::Game.run(title: "Selenite Collector", width: 960, height: 600) do |g|
   g.update do |dt|
     player += g.axis.normalize * (260 * dt)
     g.camera.target = player
-    g.camera.offset = Raylib::Vector2.create(g.screen_width / 2, g.screen_height / 2)
+    g.camera.offset = Raylib::Vector2.create(g.width / 2, g.height / 2)
     pickups.reject! do |item|
       next false unless Raylib.CheckCollisionCircleRec(player, 14, item[:rect])
       g.inventory.add(item[:name])
@@ -56,11 +56,11 @@ Selenite::Game.run(title: "Selenite Collector", width: 960, height: 600) do |g|
   end
 
   g.draw_ui do
-    g.rect(0, 0, g.screen_width, 44, Raylib.Fade(Raylib::BLACK, 0.6))
+    g.rect(0, 0, g.width, 44, Raylib.Fade(Raylib::BLACK, 0.6))
     g.text("Collected #{collected}   bag: #{g.inventory.total} items   left: #{pickups.size}", 12, 12, color: Raylib::RAYWHITE)
-    g.text(message, g.screen_width / 2, 60, size: 28, color: Raylib::DARKGREEN, center: true) if message
+    g.text(message, g.width / 2, 60, size: 28, color: Raylib::DARKGREEN, center: true) if message
     if pickups.empty?
-      g.text("You found everything! Esc to quit", g.screen_width / 2, g.screen_height / 2, size: 30, color: Raylib::DARKBLUE, center: true)
+      g.text("You found everything! Esc to quit", g.width / 2, g.height / 2, size: 30, color: Raylib::DARKBLUE, center: true)
     end
   end
 end

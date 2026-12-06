@@ -6,8 +6,8 @@ mod cas_ui;
 #[path = "../mic_freq/src/composer.rs"]
 mod composer;
 mod composer_ui;
-mod desktop;
 mod description_panel;
+mod desktop;
 mod download;
 mod editor;
 mod executable_builder;
@@ -36,6 +36,7 @@ mod plugins;
 mod portable;
 mod profiles;
 mod project;
+mod qr_code;
 #[cfg(feature = "scripting")]
 mod raylib_api;
 mod rendering;
@@ -168,55 +169,111 @@ enum ToolbarAction {
     Composer,
     CasNotebook,
     AudioStudio,
+    QrCode,
 }
 
 impl ToolbarAction {
     fn tooltip(self) -> &'static str {
         match self {
-            Self::Profile => "Local profiles: each one is a separate account with its own grids, assets and exports. Click to switch, create, rename or delete.",
-            Self::Save => "Save this profile's grids now (Ctrl+S). Edits are also saved automatically.",
-            Self::Undo => "Undo the last edit (Ctrl+Z): paste, drop, move, delete, new grid, PA import, or a script's changes.",
+            Self::Profile => {
+                "Local profiles: each one is a separate account with its own grids, assets and exports. Click to switch, create, rename or delete."
+            }
+            Self::Save => {
+                "Save this profile's grids now (Ctrl+S). Edits are also saved automatically."
+            }
+            Self::Undo => {
+                "Undo the last edit (Ctrl+Z): paste, drop, move, delete, new grid, PA import, or a script's changes."
+            }
             Self::Redo => "Redo the last undone edit (Ctrl+Y or Ctrl+Shift+Z).",
-            Self::Find => "Find cells by file name, path or type across every nested grid (Ctrl+F). Enter/↓ next, Shift+Enter/↑ previous.",
-            Self::NewGrid => "Create a nested grid in the selected empty cell; double-click it to go inside.",
-            Self::Delete => "Delete the selected cell(s) and everything stacked on them (Del). Shift+Del removes only the top item. Non-empty nested grids ask first.",
-            Self::Paste => "Paste into the selected cell (Ctrl+V): an image of any size, copied files, file paths, or URLs (one per line). URLs download in the background with no size limit. Ctrl+Shift+V stacks everything onto the one cell.",
+            Self::Find => {
+                "Find cells by file name, path or type across every nested grid (Ctrl+F). Enter/↓ next, Shift+Enter/↑ previous."
+            }
+            Self::NewGrid => {
+                "Create a nested grid in the selected empty cell; double-click it to go inside."
+            }
+            Self::Delete => {
+                "Delete the selected cell(s) and everything stacked on them (Del). Shift+Del removes only the top item. Non-empty nested grids ask first."
+            }
+            Self::Paste => {
+                "Paste into the selected cell (Ctrl+V): an image of any size, copied files, file paths, or URLs (one per line). URLs download in the background with no size limit. Ctrl+Shift+V stacks everything onto the one cell."
+            }
             Self::Copy => "Copy the selected cells' files to the clipboard (Ctrl+C); Ctrl+X cuts.",
-            Self::EnterGrid => "Enter the selected cell's child grid (even if a grid is buried under other stacked items).",
-            Self::OpenRun => "Enter the selected child grid (Enter), including any empty cell's implicit grid. Files open in their viewer or player; Ruby scripts run in embedded Ruby.",
+            Self::EnterGrid => {
+                "Enter the selected cell's child grid (even if a grid is buried under other stacked items)."
+            }
+            Self::OpenRun => {
+                "Enter the selected child grid (Enter), including any empty cell's implicit grid. Files open in their viewer or player; Ruby scripts run in embedded Ruby."
+            }
             Self::PaExport => help::PA_EXPORT_TIP,
             Self::PaImport => help::PA_IMPORT_TIP,
-            Self::OpenInventory => "Open a separate window listing every file across all nested grids.",
-            Self::Items => "Open this grid's asset inventory. Select an object and choose Description to write text, or right-click a cell and choose Object descriptions.",
-            Self::StackItems => "Manage the selected cell's stacked items: bring to top, open, remove, paste or unstack.",
-            Self::AssetInventory => "This grid's named game inventory (B): counts and metadata, shared with Ruby as Selenite.grid.inventory.",
-            Self::GridFolder => "Open this grid's own folder in your file manager (O). Every grid gets a folder when first used; files added to the grid are copied into its assets/ subfolder, along with pasted images and downloads.",
-            Self::Console => "Toggle the embedded Ruby console (` key). Type Selenite.help for the API.",
-            Self::Terminal => "Open Terminal, Selenite's raylib-rendered terminal with independent shell tabs, scrollback and clipboard support. Commands run with your normal user permissions.",
-            Self::RunTerminal => "Run the selected script (Bash, Ruby, Python, JS or any #! file) in Selenite's terminal window. The terminal stays open afterwards. Also in the cell's right-click menu as Run in Selenite terminal.",
-            Self::Notes => "Edit this grid's Markdown notes (notes.md in its grid folder) in the text editor.",
-            Self::Editor => "Edit the selected text or Ruby file in the text editor (an empty cell gets a new note). Right-click this button to put a new note in the selected cell, or the next free cell on its row, and edit it.",
-            Self::Ide => "Open the Selenite IDE with file/workspace browsers, terminal, Ruby console, run controls and tutorial Help. Select Ruby source, or an empty cell to create a starter game. The IDE shares this profile's grid save.",
+            Self::OpenInventory => {
+                "Open a separate window listing every file across all nested grids."
+            }
+            Self::Items => {
+                "Open this grid's asset inventory. Select an object and choose Description to write text, or right-click a cell and choose Object descriptions."
+            }
+            Self::StackItems => {
+                "Manage the selected cell's stacked items: bring to top, open, remove, paste or unstack."
+            }
+            Self::AssetInventory => {
+                "This grid's named game inventory (B): counts and metadata, shared with Ruby as Selenite.grid.inventory."
+            }
+            Self::GridFolder => {
+                "Open this grid's own folder in your file manager (O). Every grid gets a folder when first used; files added to the grid are copied into its assets/ subfolder, along with pasted images and downloads."
+            }
+            Self::Console => {
+                "Toggle the embedded Ruby console (` key). Type Selenite.help for the API."
+            }
+            Self::Terminal => {
+                "Open Terminal, Selenite's raylib-rendered terminal with independent shell tabs, scrollback and clipboard support. Commands run with your normal user permissions."
+            }
+            Self::RunTerminal => {
+                "Run the selected script (Bash, Ruby, Python, JS or any #! file) in Selenite's terminal window. The terminal stays open afterwards. Also in the cell's right-click menu as Run in Selenite terminal."
+            }
+            Self::Notes => {
+                "Edit Markdown notes for the selected item in Selenite's editor. In a stack, Tab changes the selected item."
+            }
+            Self::Editor => {
+                "Edit the selected text or Ruby file in the text editor (an empty cell gets a new note). Right-click this button to put a new note in the selected cell, or the next free cell on its row, and edit it."
+            }
+            Self::Ide => {
+                "Open the Selenite IDE with file/workspace browsers, terminal, Ruby console, run controls and tutorial Help. Select Ruby source, or an empty cell to create a starter game. The IDE shares this profile's grid save."
+            }
             Self::Home => "Reset pan and zoom (and the 3D camera) back to the origin.",
             Self::View3d => help::VIEW_3D_TIP,
             Self::Labels => help::LABELS_TIP,
             Self::CopyFiles => help::COPY_FILES_TIP,
             Self::Music => help::MUSIC_TIP,
-            Self::MusicLibrary => "Load every playable song from this profile's root grid, including nested grids and stacked items, into the music player.",
+            Self::MusicLibrary => {
+                "Load every playable song from this profile's root grid, including nested grids and stacked items, into the music player."
+            }
             Self::Plugins => help::PLUGINS_TIP,
             Self::Help => "Show all buttons, shortcuts and the Ruby API (F1).",
             Self::CancelDownloads => "Cancel all running downloads (Esc).",
             Self::Refresh => "Reload from disk.",
             Self::Back => "Leave this nested grid (Backspace).",
-            Self::ButtonSize => "Cycle toolbar button size: 75%, 85%, 100%, 125%. Saved separately from UI and grid zoom.",
+            Self::ButtonSize => {
+                "Cycle toolbar button size: 75%, 85%, 100%, 125%. Saved separately from UI and grid zoom."
+            }
             Self::HideToolbar => "Hide toolbar buttons. Press F10 to show or hide them again.",
             Self::ScaleOptions => "Choose interface and button scale for Selenite windows (F9).",
             Self::Suite => "Open suite tools, create projects and reopen recent projects (F8).",
-            Self::ToggleToolbar => "Enable or disable toolbar clicks (F7). Visibility is controlled separately with F10.",
-            Self::GraphicsStudio => "Open Selenite Graphics Studio for layered image editing, animation, video frames and PNGTuber artwork.",
+            Self::ToggleToolbar => {
+                "Enable or disable toolbar clicks (F7). Visibility is controlled separately with F10."
+            }
+            Self::GraphicsStudio => {
+                "Open Selenite Graphics Studio for layered image editing, animation, video frames and PNGTuber artwork."
+            }
             Self::Composer => "Open the multitrack Composer to create, analyze and export music.",
-            Self::CasNotebook => "Open the Selenite CAS Notebook for Symbolica algebra and nalgebra matrix computation.",
-            Self::AudioStudio => "Open the mic_freq Microphone Suite for tuning, spectrum, diagnostics, calibration and voice-driven PNGTuber artwork.",
+            Self::CasNotebook => {
+                "Open the Selenite CAS Notebook for Symbolica algebra and nalgebra matrix computation."
+            }
+            Self::AudioStudio => {
+                "Open the mic_freq Microphone Suite for tuning, spectrum, diagnostics, calibration and voice-driven PNGTuber artwork."
+            }
+            Self::QrCode => {
+                "Generate a QR-code PNG from clipboard text and add it to the selected cell (or (0, 0) when nothing is selected)."
+            }
         }
     }
 }
@@ -338,13 +395,11 @@ enum MenuItem {
     Items,
     /// Edit descriptions for the objects in this cell.
     Descriptions,
+    /// Edit Markdown notes for the selected item in this cell.
+    ItemNotes,
     /// Open the current grid's folder in the file manager.
     GridFolder,
     GridTerminal,
-    /// Edit the current grid's Markdown notes.
-    GridNotes,
-    /// Edit a nested grid's Markdown notes.
-    NestedGridNotes,
     /// Edit a file cell in the text editor.
     EditText,
     OpenIde,
@@ -388,10 +443,9 @@ impl MenuItem {
             Self::StackItems => "Manage stack items",
             Self::Items => "Grid items…",
             Self::Descriptions => "Object descriptions…",
+            Self::ItemNotes => "Edit this item's notes",
             Self::GridFolder => "Open grid folder (O)",
             Self::GridTerminal => "Terminal in grid folder",
-            Self::GridNotes => "Grid notes",
-            Self::NestedGridNotes => "Edit its grid notes",
             Self::EditText => "Edit text",
             Self::OpenIde => "Open in Selenite IDE",
             Self::NewNote => "New note here",
@@ -420,7 +474,6 @@ impl MenuItem {
                 Self::Open,
                 Self::Descriptions,
                 Self::NestedGridFolder,
-                Self::NestedGridNotes,
                 Self::NewTextFileInside,
                 Self::Info,
             ],
@@ -462,12 +515,11 @@ impl MenuItem {
             items.push(Self::StackSelectionHere);
         }
         if kind.is_some() {
-            items.extend([Self::HideLabels, Self::Delete]);
+            items.extend([Self::ItemNotes, Self::HideLabels, Self::Delete]);
         }
         items.push(Self::GridFolder);
         items.push(Self::GridShortcut);
         items.push(Self::GridTerminal);
-        items.push(Self::GridNotes);
         items.push(Self::Items);
         items
     }
@@ -2523,11 +2575,7 @@ impl App {
         }
     }
 
-    fn open_object_description(
-        &mut self,
-        cell: (i64, i64),
-        index: usize,
-    ) -> Result<(), String> {
+    fn open_object_description(&mut self, cell: (i64, i64), index: usize) -> Result<(), String> {
         let description = lock(&self.grid)
             .items_at(cell.0, cell.1)
             .get(index)
@@ -2561,11 +2609,7 @@ impl App {
         layout
     }
 
-    fn description_panel_layout(
-        &self,
-        width: i32,
-        height: i32,
-    ) -> description_panel::Layout {
+    fn description_panel_layout(&self, width: i32, height: i32) -> description_panel::Layout {
         let panel = self.description_panel.as_ref().unwrap();
         let names = lock(&self.grid)
             .items_at(panel.cell.0, panel.cell.1)
@@ -2592,12 +2636,7 @@ impl App {
             return Ok(());
         }
         self.edit("Edit object description", |app| {
-            if !lock(&app.grid).set_item_description(
-                cell.0,
-                cell.1,
-                index,
-                description,
-            ) {
+            if !lock(&app.grid).set_item_description(cell.0, cell.1, index, description) {
                 return Err("The selected grid object no longer exists".to_owned());
             }
             app.save()
@@ -3154,7 +3193,7 @@ impl App {
                 self.stack_remove_guard = None;
             }
             Action::Paste => {
-                return self.edit("Paste into stack", |app| app.paste_clipboard_with(true))
+                return self.edit("Paste into stack", |app| app.paste_clipboard_with(true));
             }
             Action::Unstack => {
                 self.edit("Unstack", |app| app.unstack_selected((col, row)))?;
@@ -3173,7 +3212,7 @@ impl App {
                 }
             }
             Action::Description(_) => {
-                return Err("Use Description from the asset inventory".to_owned())
+                return Err("Use Description from the asset inventory".to_owned());
             }
             Action::Remove(index) | Action::ConfirmRemove(index) => {
                 if matches!(action, Action::ConfirmRemove(_)) {
@@ -3946,8 +3985,10 @@ impl App {
             }
             ToolbarAction::RunTerminal => self.run_selection_in_terminal(),
             ToolbarAction::Notes => {
-                let grid = Arc::clone(&self.grid);
-                self.open_grid_notes(&grid, "Grid notes")
+                let cell = self
+                    .selected
+                    .ok_or_else(|| "select an item to edit its notes".to_owned())?;
+                self.open_item_notes(cell, 0)
             }
             ToolbarAction::Editor => self.edit_selection(),
             ToolbarAction::Ide => self.ide_selection(),
@@ -4039,7 +4080,49 @@ impl App {
                 Ok(())
             }
             ToolbarAction::AudioStudio => launch_audio_studio(&[]),
+            ToolbarAction::QrCode => self.generate_qr_from_clipboard(),
         }
+    }
+
+    fn generate_qr_from_clipboard(&mut self) -> Result<(), String> {
+        let text = self
+            .clipboard
+            .as_mut()
+            .ok_or_else(|| "Clipboard is unavailable".to_owned())?
+            .get_text()
+            .map_err(|error| format!("could not read clipboard text: {error}"))?;
+        if text.trim().is_empty() {
+            return Err("Copy non-empty text before generating a QR code".to_owned());
+        }
+
+        let directory = self.asset_directory()?;
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| format!("system clock is invalid: {error}"))?
+            .as_nanos();
+        let path = (0_u32..)
+            .map(|suffix| directory.join(format!("qr-code-{timestamp}-{suffix}.png")))
+            .find(|candidate| !candidate.exists())
+            .ok_or_else(|| "could not choose a unique QR code filename".to_owned())?;
+        qr_code::write_png(&text, &path)?;
+
+        let target = self.selected.unwrap_or((0, 0));
+        self.edit("Generate QR code", |app| {
+            lock(&app.grid).push_file(target.0, target.1, path.clone());
+            app.save()
+        })
+        .map_err(|error| format!("{error}; generated image is at {}", path.display()))?;
+
+        if self.selected.is_none() {
+            self.set_single_selection(Some(target));
+        }
+        self.status = Some(format!(
+            "Generated QR code at {} and added it to ({}, {})",
+            path.display(),
+            target.0,
+            target.1
+        ));
+        Ok(())
     }
 
     fn open_or_run_selection(&mut self) -> Result<(), String> {
@@ -4491,11 +4574,27 @@ impl App {
         Ok(())
     }
 
-    /// Edits the Markdown notes kept in `grid`'s folder, creating them on first use.
-    fn open_grid_notes(&mut self, grid: &Arc<Mutex<SavedGrid>>, title: &str) -> Result<(), String> {
-        let path = self.folder_of(grid)?.join("notes.md");
-        editor::create_note_if_missing(&path, title)
-            .map_err(|error| format!("could not create the grid notes: {error}"))?;
+    /// Edits Markdown notes belonging to one object, including a specific
+    /// entry in a stack.
+    fn open_item_notes(&mut self, cell: (i64, i64), index: usize) -> Result<(), String> {
+        let title = lock(&self.grid)
+            .items_at(cell.0, cell.1)
+            .get(index)
+            .map(|item| format!("Notes for {}", item.label()))
+            .ok_or_else(|| "The selected grid object no longer exists".to_owned())?;
+        let (path, new) = persistence::grid_item_notes_path(
+            &self.json_path,
+            &self.grid,
+            &self.root_grid,
+            cell,
+            index,
+        )
+        .map_err(|error| format!("could not resolve this item's notes path: {error}"))?;
+        if new {
+            self.save()?;
+        }
+        editor::create_note_if_missing(&path, &title)
+            .map_err(|error| format!("could not create the item notes: {error}"))?;
         spawn_editor(&path)?;
         self.status = Some(format!("Editing {}", path.display()));
         Ok(())
@@ -5020,6 +5119,7 @@ impl App {
                         | MenuItem::StackItems
                         | MenuItem::Items
                         | MenuItem::Descriptions
+                        | MenuItem::ItemNotes
                 )
             });
         }
@@ -5141,6 +5241,7 @@ impl App {
                 Ok(())
             }
             MenuItem::Descriptions => self.open_object_description((col, row), 0),
+            MenuItem::ItemNotes => self.open_item_notes((col, row), 0),
             MenuItem::StackItems => {
                 self.open_stack_panel();
                 Ok(())
@@ -5164,16 +5265,6 @@ impl App {
                     .grid_at(col, row)
                     .ok_or_else(|| "this cell is not a grid".to_owned())?;
                 self.open_grid_folder(&nested)
-            }
-            MenuItem::GridNotes => {
-                let grid = Arc::clone(&self.grid);
-                self.open_grid_notes(&grid, "Grid notes")
-            }
-            MenuItem::NestedGridNotes => {
-                let nested = lock(&self.grid)
-                    .grid_at(col, row)
-                    .ok_or_else(|| "this cell is not a grid".to_owned())?;
-                self.open_grid_notes(&nested, &format!("Notes for the grid at ({col}, {row})"))
             }
             MenuItem::EditText => {
                 let path = path.ok_or_else(|| "this cell has no file".to_owned())?;
@@ -6290,11 +6381,7 @@ impl App {
             let bg = if !button.enabled {
                 BUTTON_DISABLED_BG
             } else if matches!(button.action, ToolbarAction::Delete) {
-                if hovered {
-                    DANGER_HOVER_BG
-                } else {
-                    DANGER_BG
-                }
+                if hovered { DANGER_HOVER_BG } else { DANGER_BG }
             } else if hovered {
                 BUTTON_HOVER_BG
             } else {
@@ -7038,11 +7125,7 @@ impl App {
                     ),
                     ("File List".to_owned(), ToolbarAction::OpenInventory, true),
                     ("Items".to_owned(), ToolbarAction::Items, true),
-                    (
-                        "Inventory".to_owned(),
-                        ToolbarAction::AssetInventory,
-                        true,
-                    ),
+                    ("Inventory".to_owned(), ToolbarAction::AssetInventory, true),
                     (
                         "Stack Items".to_owned(),
                         ToolbarAction::StackItems,
@@ -7067,7 +7150,11 @@ impl App {
                         ToolbarAction::RunTerminal,
                         script_selected,
                     ),
-                    ("Notes".to_owned(), ToolbarAction::Notes, true),
+                    (
+                        "Item Notes".to_owned(),
+                        ToolbarAction::Notes,
+                        selection_occupied == Some(true),
+                    ),
                     (
                         "Editor".to_owned(),
                         ToolbarAction::Editor,
@@ -7179,6 +7266,7 @@ impl App {
             specs.push(("Composer".to_owned(), ToolbarAction::Composer, true));
             specs.push(("CAS".to_owned(), ToolbarAction::CasNotebook, true));
             specs.push(("Audio".to_owned(), ToolbarAction::AudioStudio, true));
+            specs.push(("QR from Clipboard".to_owned(), ToolbarAction::QrCode, true));
             specs.push(("Scale".to_owned(), ToolbarAction::ScaleOptions, true));
             specs.push((
                 format!("Size: {:.0}%", self.settings.toolbar_scale * 100.0),
@@ -7268,7 +7356,10 @@ fn run() -> Result<(), String> {
     if args.get(1).is_some_and(|arg| arg == "--bootstrap-suite") {
         return run_source_script("bootstrap.sh", &args[2..]);
     }
-    if args.get(1).is_some_and(|arg| arg == "--bootstrap-game-suite") {
+    if args
+        .get(1)
+        .is_some_and(|arg| arg == "--bootstrap-game-suite")
+    {
         return run_source_script("bootstrap-game.sh", &args[2..]);
     }
     if args.get(1).is_some_and(|arg| arg == "--install-appliance") {
@@ -7291,9 +7382,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if args.get(1).is_some_and(|arg| arg == "--cas-notebook") {
-        let path = args
-            .get(2)
-            .ok_or("--cas-notebook expects NOTEBOOK.json")?;
+        let path = args.get(2).ok_or("--cas-notebook expects NOTEBOOK.json")?;
         if args.len() != 3 {
             return Err("--cas-notebook expects exactly one notebook path".into());
         }
@@ -7367,9 +7456,7 @@ fn run() -> Result<(), String> {
     }
     if args.get(1).is_some_and(|arg| arg == "--audio-video") {
         if args.len() < 4 {
-            return Err(
-                "--audio-video expects AUDIO.mp3 OUTPUT.mp4 [COVER_IMAGE ...]".into(),
-            );
+            return Err("--audio-video expects AUDIO.mp3 OUTPUT.mp4 [COVER_IMAGE ...]".into());
         }
         let covers = args[4..].iter().map(PathBuf::from).collect::<Vec<_>>();
         return graphics::audio_to_video(Path::new(&args[2]), Path::new(&args[3]), &covers)
@@ -7455,7 +7542,7 @@ fn run() -> Result<(), String> {
             return Err(format!(
                 "--with-terminal only applies to the grid window\n\n{}",
                 usage()
-            ))
+            ));
         }
         _ => {}
     }
@@ -7490,9 +7577,7 @@ fn run() -> Result<(), String> {
             graphics_ui::run(path).map_err(|error| error.to_string())
         }
         StartupMode::Composer(path) => composer_ui::run(path).map_err(|error| error.to_string()),
-        StartupMode::CasNotebook(path) => {
-            cas_ui::run(path).map_err(|error| error.to_string())
-        }
+        StartupMode::CasNotebook(path) => cas_ui::run(path).map_err(|error| error.to_string()),
         StartupMode::Image(path) => run_image_viewer(&path),
         StartupMode::Edit(path) => editor::run(&path),
         StartupMode::Ide(path, grid) => {
@@ -7662,7 +7747,6 @@ fn export_terminal_environment() {
             // SAFETY: These terminal modes run from startup before creating application threads.
             unsafe { env::set_var("PATH", joined) };
         }
-
     }
 }
 
@@ -7672,7 +7756,10 @@ fn run_source_script(script: &str, arguments: &[OsString]) -> Result<(), String>
         .ok_or("This command requires a Selenite source checkout with Cargo.toml and package.sh")?;
     let script = root.join(script);
     if !script.is_file() {
-        return Err(format!("Source command is unavailable: {}", script.display()));
+        return Err(format!(
+            "Source command is unavailable: {}",
+            script.display()
+        ));
     }
     let mut command = if script.extension().and_then(|value| value.to_str()) == Some("sh") {
         let mut command = Command::new("bash");
@@ -7691,7 +7778,9 @@ fn run_source_script(script: &str, arguments: &[OsString]) -> Result<(), String>
         Err(format!(
             "{} exited with {}",
             script.display(),
-            status.code().map_or_else(|| status.to_string(), |code| code.to_string())
+            status
+                .code()
+                .map_or_else(|| status.to_string(), |code| code.to_string())
         ))
     }
 }
@@ -7848,7 +7937,9 @@ fn usage() -> String {
     format!(
         "Selenite {} — infinite nested grids for any file\n\n{}\n\nProfiles live in {} (override with SELENITE_HOME).",
         env!("CARGO_PKG_VERSION"),
-        lines.join("\n").replace("{default}", profiles::DEFAULT_PROFILE),
+        lines
+            .join("\n")
+            .replace("{default}", profiles::DEFAULT_PROFILE),
         profiles::default_base_dir().display()
     )
 }
@@ -9305,10 +9396,11 @@ mod tests {
         assert!(app.run_selection_in_terminal().is_err());
         lock(&app.grid).push_grid(1, 1);
         app.selected = Some((1, 1));
-        assert!(app
-            .run_selection_in_terminal()
-            .unwrap_err()
-            .contains("not a script"));
+        assert!(
+            app.run_selection_in_terminal()
+                .unwrap_err()
+                .contains("not a script")
+        );
     }
 
     #[test]
@@ -9377,7 +9469,9 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            app.description_panel.as_ref().map(|panel| (panel.cell, panel.selected)),
+            app.description_panel
+                .as_ref()
+                .map(|panel| (panel.cell, panel.selected)),
             Some(((4, 2), 0))
         );
         let layout = app.description_panel_layout(1280, 720);
@@ -9407,10 +9501,12 @@ mod tests {
         app.selected = Some((0, 0));
         app.open_stack_panel();
         let layout = app.stack_panel_layout(1280, 720);
-        assert!(layout
-            .buttons
-            .iter()
-            .any(|(_, _, _, action)| *action == Action::Remove(2)));
+        assert!(
+            layout
+                .buttons
+                .iter()
+                .any(|(_, _, _, action)| *action == Action::Remove(2))
+        );
         app.apply_stack_action(Action::Select(1)).unwrap();
         assert_eq!(lock(&app.grid).file_at(0, 0), Some(Path::new("notes.txt")));
         assert_eq!(
@@ -9487,11 +9583,13 @@ mod tests {
         let child = Arc::clone(&app.grid);
         assert_eq!(app.nav_stack.len(), 1);
         assert!(lock(&child).is_empty());
-        assert!(SavedGrid::load(&path)
-            .unwrap()
-            .unwrap()
-            .grid_at(-500, 500)
-            .is_some());
+        assert!(
+            SavedGrid::load(&path)
+                .unwrap()
+                .unwrap()
+                .grid_at(-500, 500)
+                .is_some()
+        );
 
         app.activate_cell(1000, -1000).unwrap();
         assert_eq!(app.nav_stack.len(), 2);
@@ -9576,9 +9674,11 @@ mod tests {
             "{}"
         );
         #[cfg(feature = "scripting")]
-        assert!(folder
-            .join("runtime/partitioned_array/lib/partitioned_array.rb")
-            .is_file());
+        assert!(
+            folder
+                .join("runtime/partitioned_array/lib/partitioned_array.rb")
+                .is_file()
+        );
         assert!(folder.join("runtime/selenite").is_file());
         let launcher = fs::read_to_string(folder.join("run-game.sh")).unwrap();
         assert!(launcher.contains("--game \"$ENTRY\""));
@@ -9669,13 +9769,16 @@ mod tests {
         assert!(nested.contains(&MenuItem::Descriptions));
         assert!(nested.contains(&MenuItem::NestedGridFolder));
         assert!(nested.contains(&MenuItem::NestedGridNotes));
+        assert!(!nested.contains(&MenuItem::GridNotes));
         assert!(nested.contains(&MenuItem::NewTextFileInside));
         assert!(!nested.contains(&MenuItem::NewTextFile));
         assert!(!nested.contains(&MenuItem::EditText));
         for kind in [CellKind::File, CellKind::RubyScript, CellKind::Image] {
-            assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::NewTextFile));
-            assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::DesktopShortcut));
-            assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::Descriptions));
+            let items = MenuItem::for_cell(Some(kind), 1, false);
+            assert!(items.contains(&MenuItem::NewTextFile));
+            assert!(items.contains(&MenuItem::DesktopShortcut));
+            assert!(items.contains(&MenuItem::Descriptions));
+            assert!(items.contains(&MenuItem::GridNotes));
         }
         for kind in [CellKind::File, CellKind::RubyScript] {
             assert!(MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::EditText));
@@ -9683,8 +9786,10 @@ mod tests {
         for kind in [CellKind::Image, CellKind::Audio, CellKind::Video] {
             assert!(!MenuItem::for_cell(Some(kind), 1, false).contains(&MenuItem::EditText));
         }
-        assert!(!MenuItem::for_cell(Some(CellKind::Image), 1, false)
-            .contains(&MenuItem::NestedGridFolder));
+        assert!(
+            !MenuItem::for_cell(Some(CellKind::Image), 1, false)
+                .contains(&MenuItem::NestedGridFolder)
+        );
         let audio = MenuItem::for_cell(Some(CellKind::Audio), 1, false);
         assert!(audio.contains(&MenuItem::CopyPath));
         assert!(audio.contains(&MenuItem::QueueAudio));
@@ -9711,7 +9816,9 @@ mod tests {
         assert!(script.contains(&MenuItem::RunGame));
         assert!(script.contains(&MenuItem::ExportGame));
         assert!(script.contains(&MenuItem::RunTerminal));
-        assert!(MenuItem::for_cell(Some(CellKind::File), 1, false).contains(&MenuItem::RunTerminal));
+        assert!(
+            MenuItem::for_cell(Some(CellKind::File), 1, false).contains(&MenuItem::RunTerminal)
+        );
         assert!(!stacked.contains(&MenuItem::RunTerminal));
         assert!(!nested.contains(&MenuItem::RunTerminal));
         assert!(!stacked.contains(&MenuItem::RunGame));

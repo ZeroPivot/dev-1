@@ -20,6 +20,16 @@ def run(command, *, environment, directory, success=True):
     return result
 
 
+def tree_digest(directory, root):
+    entries = sorted(path for path in directory.rglob("*") if path.is_file())
+    manifest = b"".join(
+        hashlib.sha256(path.read_bytes()).hexdigest().encode() + b"  " +
+        path.relative_to(root).as_posix().encode() + b"\n"
+        for path in entries
+    )
+    return hashlib.sha256(manifest).hexdigest()
+
+
 ASSET_SOURCE = '''root = Selenite.grid
 if ENV.fetch("ASSET_PHASE") == "create"
     root.new_grid(-7, 3)
@@ -295,6 +305,33 @@ def main():
         assert package_info["capabilities"]["shell_shims"] == ("selenite" in expected_binaries)
         assert package_info["capabilities"]["rustby_sdk"] is True
         assert package_info["capabilities"]["complete_documentation"] is True
+        game_component = package_info["components"]["game_examples"]
+        assert game_component["path"] == "examples/games"
+        game_examples = runtime / game_component["path"]
+        game_scripts = sorted(
+            path for path in game_examples.glob("*.rb")
+            if path.name != "add_games_to_grid.rb"
+        )
+        assert game_examples.is_dir()
+        assert game_component["build_input_sha256"] == tree_digest(
+            repository / "examples/games", repository
+        )
+        source_game_files = {
+            path.relative_to(repository / "examples/games").as_posix():
+            path.read_bytes()
+            for path in (repository / "examples/games").rglob("*")
+            if path.is_file()
+        }
+        bundled_game_files = {
+            path.relative_to(game_examples).as_posix():
+            path.read_bytes()
+            for path in game_examples.rglob("*")
+            if path.is_file()
+        }
+        assert bundled_game_files == source_game_files, "Bundled game example files differ from the source catalog"
+        assert {"README.md", "bubble_vault.rb", "add_games_to_grid.rb",
+                "crystal_caverns.rb", "starfall.rb", "clockwork_keep.rb",
+                "brickbreaker.rb"}.issubset(source_game_files)
         assert (runtime / "run-mic-freq.sh").is_file() == ("selenite" in expected_binaries)
         assert all((runtime / binary).is_file() for binary in package_info["binaries"])
         if "selenite" in expected_binaries:
@@ -361,6 +398,10 @@ def main():
         for script in runtime.glob("run*.sh"):
             script.unlink()
         launcher = str(runtime / "selenite-game")
+        for script in game_scripts:
+            run([launcher, "--compile", str(script),
+                 "--output", str(workspace / f"{script.stem}.rbc")],
+                environment=environment, directory=workspace)
         if shutil.which("ldd"):
             linked = run(["ldd", launcher], environment=environment, directory=workspace)
             ruby = next(line for line in linked.stdout.splitlines() if "libruby" in line)
@@ -371,6 +412,26 @@ def main():
                           ["--profile", "default"], ["missing.rb"],
                           ["game.rb", "--grid", "game.rb"]):
             run([launcher, *arguments], environment=environment, directory=workspace, success=False)
+
+        viewport_fixture = workspace / "viewport.rb"
+        viewport_fixture.write_text('''\nfit = Selenite::Game.viewport_transform(1920, 1080, 960, 540)
+raise "full-size scale" unless fit == [2.0, 0.0, 0.0]
+fit = Selenite::Game.viewport_transform(800, 600, 960, 540)
+raise "letterbox scale" unless (fit[0] - 5.0 / 6).abs < 0.0001 && fit[1] == 0 && fit[2] == 75
+fit = Selenite::Game.viewport_transform(1200, 900, 960, 600)
+raise "wide-canvas letterbox" unless fit[0] == 1.25 && fit[1] == 0 && fit[2] == 75
+point = Selenite::Game.window_to_canvas(600, 450, 1200, 900, 960, 600)
+raise "mouse canvas mapping" unless point == [480.0, 300.0]
+begin
+  Selenite::Game.viewport_transform(0, 600, 960, 540)
+  raise "accepted an empty window"
+rescue ArgumentError
+end
+puts "VIEWPORT_OK"
+''')
+        result = run([launcher, str(viewport_fixture)], environment=environment, directory=workspace)
+        assert "VIEWPORT_OK" in result.stdout
+        print(f"PASS: adaptive letterbox scaling and virtual mouse coordinates for {len(game_scripts)} game examples")
 
         jit_opt_out = workspace / "jit-opt-out.rb"
         jit_opt_out.write_text('raise "YJIT opt-out ignored" unless ENV["RUBY_YJIT_ENABLE"] == "0"; '
@@ -461,6 +522,27 @@ puts "RUBY_STORAGE_OK"
                 result = run([str(organizer), "--project", str(application)], environment=environment, directory=workspace)
                 assert f"application run: {count}" in result.stdout
             print("PASS: relocated IDE launcher, project scaffolding, configured application runs and native raylib records")
+            game_grid = workspace / "game-gallery.json"
+            installer = game_examples / "add_games_to_grid.rb"
+            result = run([str(organizer), "--script", str(installer), "--grid", str(game_grid)],
+                         environment=environment, directory=workspace)
+            assert f"Added {len(game_scripts)} game examples" in result.stdout
+            state = json.loads(game_grid.read_text())
+            cells = state["root"]["cells"]
+            imported = {
+                Path(item["File"])
+                for cell in cells
+                for item in cell["items"]
+                if "File" in item
+            }
+            assert len(cells) == len(game_scripts)
+            assert {path.name for path in imported} == {path.name for path in game_scripts}
+            assert all(path.suffix == ".rb" and path.is_file() for path in imported)
+            result = run([str(organizer), "--script", str(installer), "--grid", str(game_grid)],
+                         environment=environment, directory=workspace)
+            assert "Added " not in result.stdout
+            assert "Already in this grid" in result.stdout
+            print(f"PASS: grid importer adds all {len(game_scripts)} packaged games as managed Ruby cells and skips duplicates")
             result = run([str(organizer), "--help"], environment=environment, directory=workspace)
             assert result.stdout.startswith(f"Selenite {version}")
             assert package_info["binaries"] == ["selenite", "selenite-game", "mic_freq/mic_freq"]
@@ -521,6 +603,48 @@ puts "RUBY_STORAGE_OK"
             if organizer.is_file():
                 native_inventory(repository, organizer, workspace, environment, artifacts)
                 native_mic_freq(repository, runtime, workspace, environment, artifacts)
+                viewport_game = workspace / "viewport-game.rb"
+                viewport_game.write_text('''Selenite::Game.run(title: "Viewport smoke", width: 960, height: 540,
+                   audio: false, background: Raylib::BLACK) do |game|
+  game.update do
+    if game.frame.zero?
+      Raylib.SetWindowSize(Integer(ENV.fetch("TARGET_WIDTH")),
+                           Integer(ENV.fetch("TARGET_HEIGHT")))
+    end
+  end
+  game.draw do
+    game.rect(0, 0, game.width, game.height, Raylib::DARKBLUE)
+    game.rect(0, 0, 96, 54, Raylib::RED)
+  end
+end
+''')
+                for width, height in ((800, 600), (1280, 720), (1920, 1080)):
+                    shot = workspace / f"viewport-{width}x{height}.png"
+                    run([launcher, str(viewport_game)],
+                        environment={
+                            **environment,
+                            "SELENITE_GAME_FRAMES": "8",
+                            "SELENITE_GAME_SCREENSHOT": str(shot),
+                            "TARGET_WIDTH": str(width),
+                            "TARGET_HEIGHT": str(height),
+                        }, directory=workspace)
+                    with Image.open(shot) as image:
+                        assert image.size == (width, height)
+                        scale, offset_x, offset_y = (min(width / 960, height / 540),
+                                                     0.0, 0.0)
+                        if width / 960 > height / 540:
+                            offset_x = (width - 960 * scale) / 2
+                        else:
+                            offset_y = (height - 540 * scale) / 2
+                        red = image.getpixel((round(offset_x + 48 * scale),
+                                              round(offset_y + 27 * scale)))
+                        blue = image.getpixel((round(offset_x + 200 * scale),
+                                               round(offset_y + 100 * scale)))
+                        assert red[0] > red[1] * 2 and red[0] > red[2] * 2
+                        assert blue[2] > blue[0] and blue[2] > blue[1]
+                        if offset_x or offset_y:
+                            assert image.getpixel((1, 1))[:3] == (0, 0, 0)
+                print("PASS: resizable game renders at 4:3, 16:9 and 16:9 desktop sizes with correct letterboxing")
                 for size in ("420x300", "1920x1080"):
                     shot = (artifacts / f"ide-{size}.png").resolve()
                     run([str(organizer), "--ide"], environment={**environment,

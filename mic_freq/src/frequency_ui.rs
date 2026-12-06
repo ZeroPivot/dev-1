@@ -9,6 +9,28 @@ const HEIGHT: i32 = 760;
 const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "qoi", "tga"];
 const CONTROL_TOPS: [f32; 3] = [110.0, 176.0, 242.0];
 
+fn editable_slots(band: VoiceBand) -> &'static [(AvatarState, bool)] {
+    const DEFAULT_SLOTS: [(AvatarState, bool); 4] = [
+        (AvatarState::Idle, false),
+        (AvatarState::Idle, true),
+        (AvatarState::Talking, false),
+        (AvatarState::Talking, true),
+    ];
+    const ALL_SLOTS: [(AvatarState, bool); 6] = [
+        (AvatarState::Idle, false),
+        (AvatarState::Idle, true),
+        (AvatarState::Talking, false),
+        (AvatarState::Talking, true),
+        (AvatarState::Loud, false),
+        (AvatarState::Loud, true),
+    ];
+    if band == VoiceBand::Default {
+        &DEFAULT_SLOTS
+    } else {
+        &ALL_SLOTS
+    }
+}
+
 #[derive(Default)]
 struct ImageBrowser {
     open: bool,
@@ -471,18 +493,17 @@ pub fn run(band: VoiceBand, asset_dir: PathBuf, config: &Path) -> Result<(), Box
                 profile.enabled = !profile.enabled;
                 changed = true;
             }
-            for (state_index, state) in AvatarState::ALL.into_iter().enumerate() {
-                for closed in [false, true] {
-                    let column = usize::from(closed);
-                    let bounds = Rectangle::new(
-                        40.0 + column as f32 * 420.0,
-                        334.0 + state_index as f32 * 104.0,
-                        390.0,
-                        84.0,
-                    );
-                    if bounds.check_collision_point_rec(mouse) {
-                        selected = (state, closed);
-                    }
+            for (slot_index, (state, closed)) in editable_slots(band).iter().copied().enumerate() {
+                let column = slot_index % 2;
+                let row = slot_index / 2;
+                let bounds = Rectangle::new(
+                    40.0 + column as f32 * 420.0,
+                    334.0 + row as f32 * 104.0,
+                    390.0,
+                    84.0,
+                );
+                if bounds.check_collision_point_rec(mouse) {
+                    selected = (state, closed);
                 }
             }
             if Rectangle::new(640.0, 676.0, 220.0, 42.0).check_collision_point_rec(mouse) {
@@ -652,50 +673,53 @@ pub fn run(band: VoiceBand, asset_dir: PathBuf, config: &Path) -> Result<(), Box
         );
         d.draw_text("Artwork", 40, 286, 22, Color::RAYWHITE);
         d.draw_text(
-            "Select a slot, then drop PNG/JPG/BMP/GIF/QOI/TGA artwork",
+            if band == VoiceBand::Default {
+                "Default pitch supports Idle/Talking open/closed-eye artwork"
+            } else {
+                "Select a slot, then drop PNG/JPG/BMP/GIF/QOI/TGA artwork"
+            },
             40,
             310,
             17,
             Color::GRAY,
         );
-        for (state_index, state) in AvatarState::ALL.into_iter().enumerate() {
-            for closed in [false, true] {
-                let column = usize::from(closed);
-                let bounds = Rectangle::new(
-                    40.0 + column as f32 * 420.0,
-                    334.0 + state_index as f32 * 104.0,
-                    390.0,
-                    84.0,
-                );
-                let is_selected = selected == (state, closed);
-                let file = match image_named(
-                    &asset_dir,
-                    &stem(ArtworkSet::Frequency(band), state, closed),
-                ) {
-                    Ok(file) => file,
-                    Err(error) => {
-                        status = error.to_string();
-                        None
-                    }
-                };
-                let name = file
-                    .and_then(|path| {
-                        path.file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                    })
-                    .unwrap_or_else(|| "Using global artwork".into());
-                button(
-                    &mut d,
-                    bounds,
-                    &format!(
-                        "{} · {}  |  {name}",
-                        state.label(),
-                        if closed { "closed eye" } else { "open" }
-                    ),
-                    is_selected,
-                    mouse,
-                );
-            }
+        for (slot_index, (state, closed)) in editable_slots(band).iter().copied().enumerate() {
+            let column = slot_index % 2;
+            let row = slot_index / 2;
+            let bounds = Rectangle::new(
+                40.0 + column as f32 * 420.0,
+                334.0 + row as f32 * 104.0,
+                390.0,
+                84.0,
+            );
+            let is_selected = selected == (state, closed);
+            let file = match image_named(
+                &asset_dir,
+                &stem(ArtworkSet::Frequency(band), state, closed),
+            ) {
+                Ok(file) => file,
+                Err(error) => {
+                    status = error.to_string();
+                    None
+                }
+            };
+            let name = file
+                .and_then(|path| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .unwrap_or_else(|| "Using global artwork".into());
+            button(
+                &mut d,
+                bounds,
+                &format!(
+                    "{} · {}  |  {name}",
+                    state.label(),
+                    if closed { "closed eye" } else { "open" }
+                ),
+                is_selected,
+                mouse,
+            );
         }
         button(
             &mut d,
@@ -917,15 +941,49 @@ mod tests {
     }
 
     #[test]
+    fn default_profile_excludes_loud_but_allows_blink_slots() {
+        assert_eq!(
+            editable_slots(VoiceBand::Default),
+            &[
+                (AvatarState::Idle, false),
+                (AvatarState::Idle, true),
+                (AvatarState::Talking, false),
+                (AvatarState::Talking, true),
+            ]
+        );
+        assert_eq!(editable_slots(VoiceBand::Mid).len(), 6);
+    }
+
+    #[test]
+    fn saving_default_profile_persists_gain_and_blinking() {
+        let path = std::env::temp_dir().join(format!(
+            "mic-freq-default-profile-{}.json",
+            std::process::id()
+        ));
+        let profile = FrequencyProfile {
+            enabled: true,
+            blink: true,
+            ..FrequencyProfile::default()
+        };
+        save_profile(&path, VoiceBand::Default, 7.0, &profile).unwrap();
+        let saved = Settings::load(&path).unwrap();
+        assert_eq!(saved.default_voice_gain_db, 7.0);
+        assert!(saved.default_profile.blink);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn same_named_sources_are_isolated_by_band_and_pose() {
         let root = std::env::temp_dir().join(format!("mic-freq-band-art-{}", std::process::id()));
         let assets = root.join("assets");
+        let default_source = root.join("default/pose.png");
         let low_source = root.join("low/pose.png");
         let mid_source = root.join("mid/pose.png");
         let high_source = root.join("high/pose.png");
-        for source in [&low_source, &mid_source, &high_source] {
+        for source in [&default_source, &low_source, &mid_source, &high_source] {
             std::fs::create_dir_all(source.parent().unwrap()).unwrap();
         }
+        std::fs::write(&default_source, include_bytes!("../assets/talking.png")).unwrap();
         let low = include_bytes!("../assets/idle.png");
         let mid = include_bytes!("../assets/talking.png");
         let high = include_bytes!("../assets/loud.png");
@@ -933,6 +991,7 @@ mod tests {
         std::fs::write(&mid_source, mid).unwrap();
         std::fs::write(&high_source, high).unwrap();
         for (band, source) in [
+            (VoiceBand::Default, &default_source),
             (VoiceBand::Low, &low_source),
             (VoiceBand::Mid, &mid_source),
             (VoiceBand::High, &high_source),
@@ -946,6 +1005,10 @@ mod tests {
             )
             .unwrap();
         }
+        assert_eq!(
+            std::fs::read(assets.join("default_talking.png")).unwrap(),
+            include_bytes!("../assets/talking.png")
+        );
         install_image(
             &assets,
             &high_source,

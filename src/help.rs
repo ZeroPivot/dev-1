@@ -38,6 +38,7 @@ pub const HELP_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("Suite > Desktop Shortcuts", "Create Linux desktop launchers for suite tools, projects, files, folders and saved grids. Selected assets also have a Shortcut command; right-click file cells for Create Desktop Shortcut. Some desktops require Allow Launching."),
             ("Suite > Change Icon", "Browse or drop an image, preview it and choose Apply. Updates this window and managed shortcut icons, remembers the image for future windows, and supports Reset without changing launch commands."),
             ("Size", "Cycle organizer button size through 75%, 85%, 100% and 125%. This saved option is independent of grid zoom and overall UI scaling."),
+            ("QR from Clipboard", "Copy text or a URL, then create a QR-code PNG in this grid's assets and add it to the selected cell. The image is undoable with Ctrl+Z."),
             ("Ctrl+= / Ctrl+- / Ctrl+0", "Increase, decrease or reset interface text and button scale. Keypad +, - and 0 work too; scaling remains available in panels. The zoom is remembered between launches, and windows also scale with their size when maximized."),
             ("Ctrl / Super; Shift", "Grid command shortcuts accept left/right Ctrl or Super (Windows/Command). Text scaling, Ruby console paste/clear and image-viewer zoom modifiers use Ctrl. Either Shift key works."),
             ("Text entry / Backspace", "Type into an active search or input field; Backspace deletes the last character. Context-specific bindings below replace normal grid commands."),

@@ -15,6 +15,11 @@ Scripts execute `update(input)` once per rendered frame. They receive:
 - `band`, `pose`, and `muted`
 - `gate_db` and `loud_delta_db`
 
+The detected band is `default` (160–220 Hz), `low` (below 160 Hz), `mid`
+(above 220 through 300 Hz), `high` (above 300 Hz), or `unpitched`.
+Scripts can return `band: "auto"` to preserve detection or select a specific
+band/global artwork.
+
 All examples return only validated, temporary presentation overrides. They do
 not access files, devices, network services, processes, or saved settings.
 
@@ -27,7 +32,7 @@ not access files, devices, network services, processes, or saved settings.
 | `loud-ceiling.rhai` | Jump to loud at very high input |
 | `talking-floor.rhai` | Keep normal audible input in talking pose |
 | `low-band-only.rhai` | Keep deep voices on low artwork |
-| `mid-band-only.rhai` | Keep ordinary voices on mid artwork |
+| `mid-band-only.rhai` | Keep detected mid-band voices on mid artwork |
 | `high-band-only.rhai` | Keep bright voices on high artwork |
 | `pitch-ranges.rhai` | Custom 120/260 Hz band boundaries |
 | `pitch-bands-wide.rhai` | Custom 90/500 Hz band boundaries |

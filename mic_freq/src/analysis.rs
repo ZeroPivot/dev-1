@@ -1,6 +1,8 @@
 //! Deterministic, allocation-bounded audio analysis for recordings and Composer renders.
 
 use crate::composer::RenderedAudio;
+use pitch_detection::detector::PitchDetector;
+use pitch_detection::detector::yin::YINDetector;
 use rustfft::{FftPlanner, num_complex::Complex32};
 use std::fmt;
 
@@ -9,6 +11,10 @@ const MAX_PITCH_HZ: f32 = 2_000.0;
 const MIN_RMS: f32 = 1.0e-4;
 const MAX_ANALYSIS_SAMPLES: usize = 65_536;
 const HARMONIC_COUNT: usize = 8;
+const VOICE_PITCH_FRAME_SIZE: usize = 1_024;
+const VOICE_PITCH_PADDING: usize = VOICE_PITCH_FRAME_SIZE / 2;
+const VOICE_PITCH_POWER_THRESHOLD: f64 = 5.0;
+const VOICE_PITCH_CLARITY_THRESHOLD: f64 = 0.7;
 
 /// A snapshot of time- and frequency-domain properties.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +25,7 @@ pub struct Analysis {
     pub cents: f32,
     pub confidence: f32,
     pub harmonic_amplitudes: [f32; HARMONIC_COUNT],
+    pub frequency_bands_dbfs: [f32; 8],
     pub harmonicity: f32,
     pub tonal_ratio: f32,
     pub percussive_ratio: f32,
@@ -40,6 +47,7 @@ impl Default for Analysis {
             cents: 0.0,
             confidence: 0.0,
             harmonic_amplitudes: [0.0; HARMONIC_COUNT],
+            frequency_bands_dbfs: [-120.0; 8],
             harmonicity: 0.0,
             tonal_ratio: 0.0,
             percussive_ratio: 1.0,
@@ -134,6 +142,7 @@ pub fn try_analyze_samples(samples: &[f32], sample_rate: f32) -> Result<Analysis
     }
     let fft_size = samples.len().next_power_of_two();
     let bin_hz = sample_rate / fft_size as f32;
+    result.frequency_bands_dbfs = spectrum_band_levels(&spectrum, samples.len(), bin_hz);
     let total_power: f64 = spectrum
         .iter()
         .skip(1)
@@ -204,47 +213,136 @@ pub fn try_analyze_samples(samples: &[f32], sample_rate: f32) -> Result<Analysis
     Ok(result)
 }
 
-/// Detect voice pitch from a short microphone window at a bounded analysis rate.
-pub fn try_voice_pitch(samples: &[f32], sample_rate: f32) -> Result<Option<f32>, AnalysisError> {
-    if !sample_rate.is_finite() || sample_rate <= 0.0 {
-        return Err(AnalysisError::InvalidSampleRate);
-    }
-    if samples.iter().any(|sample| !sample.is_finite()) {
-        return Err(AnalysisError::NonFiniteSample);
-    }
-    let samples = &samples[samples.len().saturating_sub(MAX_ANALYSIS_SAMPLES)..];
-    let factor = (sample_rate / 12_000.0).floor().max(1.0) as usize;
-    let mut downsampled = Vec::with_capacity(samples.len() / factor);
-    for chunk in samples.chunks_exact(factor) {
-        downsampled.push(chunk.iter().sum::<f32>() / factor as f32);
-    }
-    if downsampled.len() < 64 {
-        return Ok(None);
-    }
-    let rate = sample_rate / factor as f32;
-    let mean = downsampled.iter().sum::<f32>() / downsampled.len() as f32;
-    for sample in &mut downsampled {
-        *sample -= mean;
-    }
-    // Keep real low voices intact. This cutoff is below the supported 50 Hz
-    // voice range while still rejecting the slowest subsonic components.
-    let alpha = 1.0 / (1.0 + std::f32::consts::TAU * 45.0 / rate);
-    for _ in 0..3 {
-        let mut previous_input = 0.0;
-        let mut previous_output = 0.0;
-        for sample in &mut downsampled {
-            let input = *sample;
-            previous_output = alpha * (previous_output + input - previous_input);
-            previous_input = input;
-            *sample = previous_output;
+pub struct VoicePitchDetector {
+    detector: YINDetector<f64>,
+    decimated: Vec<f64>,
+    frame: Vec<f64>,
+}
+
+impl Default for VoicePitchDetector {
+    fn default() -> Self {
+        Self {
+            detector: YINDetector::new(VOICE_PITCH_FRAME_SIZE, VOICE_PITCH_PADDING),
+            decimated: Vec::with_capacity(VOICE_PITCH_FRAME_SIZE),
+            frame: vec![0.0; VOICE_PITCH_FRAME_SIZE],
         }
     }
-    let mut frame = downsampled;
-    if frame.len() > 1_024 {
-        frame.drain(..frame.len() - 1_024);
+}
+
+impl VoicePitchDetector {
+    /// Detect voice pitch from a short microphone window at a bounded analysis rate.
+    pub fn detect(
+        &mut self,
+        samples: &[f32],
+        sample_rate: f32,
+    ) -> Result<Option<f32>, AnalysisError> {
+        if !sample_rate.is_finite() || sample_rate <= 0.0 {
+            return Err(AnalysisError::InvalidSampleRate);
+        }
+        if samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(AnalysisError::NonFiniteSample);
+        }
+        let samples = &samples[samples.len().saturating_sub(MAX_ANALYSIS_SAMPLES)..];
+        let factor = (sample_rate / 12_000.0).round().max(1.0) as usize;
+        let rate = sample_rate as f64 / factor as f64;
+        self.decimated.clear();
+        for chunk in samples.chunks_exact(factor) {
+            self.decimated
+                .push(chunk.iter().map(|sample| *sample as f64).sum::<f64>() / factor as f64);
+        }
+
+        self.frame.fill(0.0);
+        let copied = self.decimated.len().min(VOICE_PITCH_FRAME_SIZE);
+        let source_start = self.decimated.len() - copied;
+        let frame_start = VOICE_PITCH_FRAME_SIZE - copied;
+        self.frame[frame_start..].copy_from_slice(&self.decimated[source_start..]);
+        let mean = self.frame.iter().sum::<f64>() / VOICE_PITCH_FRAME_SIZE as f64;
+        for sample in &mut self.frame {
+            *sample -= mean;
+        }
+
+        let alpha = 1.0 / (1.0 + std::f64::consts::TAU * 45.0 / rate);
+        for _ in 0..3 {
+            let mut previous_input = 0.0;
+            let mut previous_output = 0.0;
+            for sample in &mut self.frame {
+                let input = *sample;
+                previous_output = alpha * (previous_output + input - previous_input);
+                previous_input = input;
+                *sample = previous_output;
+            }
+        }
+
+        let rms = (self.frame.iter().map(|sample| sample * sample).sum::<f64>()
+            / VOICE_PITCH_FRAME_SIZE as f64)
+            .sqrt();
+        if rms < MIN_RMS as f64 {
+            return Ok(None);
+        }
+        for sample in &mut self.frame {
+            *sample /= rms;
+        }
+
+        let pitch = self.detector.get_pitch(
+            &self.frame,
+            rate.round() as usize,
+            VOICE_PITCH_POWER_THRESHOLD,
+            VOICE_PITCH_CLARITY_THRESHOLD,
+        );
+        Ok(pitch
+            .map(|pitch| correct_octave_error(&self.frame, rate, pitch.frequency) as f32)
+            .filter(|frequency| {
+                frequency.is_finite() && (MIN_PITCH_HZ..=MAX_PITCH_HZ).contains(frequency)
+            }))
     }
-    let (frequency, confidence) = yin_pitch(&frame, rate, true);
-    Ok(frequency.filter(|_| confidence >= 0.55))
+}
+
+fn correct_octave_error(samples: &[f64], sample_rate: f64, mut frequency: f64) -> f64 {
+    loop {
+        let subharmonic = frequency / 2.0;
+        if !(160.0..=600.0).contains(&frequency) || subharmonic < MIN_PITCH_HZ as f64 {
+            break;
+        }
+        let lag = (sample_rate / frequency).round() as usize;
+        let subharmonic_lag = lag.saturating_mul(2);
+        if lag == 0 || subharmonic_lag >= samples.len() {
+            break;
+        }
+        let at_period = normalized_autocorrelation(samples, lag);
+        let at_subharmonic = normalized_autocorrelation(samples, subharmonic_lag);
+        if at_subharmonic <= at_period + 0.01 {
+            break;
+        }
+        frequency = subharmonic;
+    }
+    frequency
+}
+
+fn normalized_autocorrelation(samples: &[f64], lag: usize) -> f64 {
+    let length = samples.len().saturating_sub(lag);
+    if length == 0 {
+        return 0.0;
+    }
+    let mut product = 0.0;
+    let mut left_power = 0.0;
+    let mut right_power = 0.0;
+    for index in 0..length {
+        let left = samples[index];
+        let right = samples[index + lag];
+        product += left * right;
+        left_power += left * left;
+        right_power += right * right;
+    }
+    let denominator = (left_power * right_power).sqrt();
+    if denominator > 0.0 {
+        product / denominator
+    } else {
+        0.0
+    }
+}
+
+pub fn try_voice_pitch(samples: &[f32], sample_rate: f32) -> Result<Option<f32>, AnalysisError> {
+    VoicePitchDetector::default().detect(samples, sample_rate)
 }
 
 pub const SPECTRUM_BANDS_HZ: [f32; 9] = [
@@ -263,12 +361,16 @@ pub fn try_frequency_spectrum(
         return Err(AnalysisError::NonFiniteSample);
     }
     let samples = &samples[samples.len().saturating_sub(MAX_ANALYSIS_SAMPLES)..];
-    let mut levels = [-120.0; 8];
     if samples.len() < 2 {
-        return Ok(levels);
+        return Ok([-120.0; 8]);
     }
     let spectrum = magnitude_spectrum(samples);
     let bin_hz = sample_rate / samples.len().next_power_of_two() as f32;
+    Ok(spectrum_band_levels(&spectrum, samples.len(), bin_hz))
+}
+
+fn spectrum_band_levels(spectrum: &[f32], sample_count: usize, bin_hz: f32) -> [f32; 8] {
+    let mut levels = [-120.0; 8];
     for (index, level) in levels.iter_mut().enumerate() {
         let power: f32 = spectrum
             .iter()
@@ -279,10 +381,10 @@ pub fn try_frequency_spectrum(
             })
             .map(|(_, amplitude)| amplitude * amplitude)
             .sum();
-        let amplitude = 2.0 * power.sqrt() / samples.len() as f32;
+        let amplitude = 2.0 * power.sqrt() / sample_count as f32;
         *level = (20.0 * amplitude.max(1.0e-6).log10()).clamp(-120.0, 0.0);
     }
-    Ok(levels)
+    levels
 }
 
 fn yin_pitch(samples: &[f32], sample_rate: f32, check_voice_octave: bool) -> (Option<f32>, f32) {
@@ -696,6 +798,42 @@ mod tests {
     }
 
     #[test]
+    fn reusable_voice_detector_classifies_default_low_mid_and_high_pitch() {
+        let sample_rate = 48_000.0;
+        let mut detector = VoicePitchDetector::default();
+        for (frequency, expected) in [
+            (55.0, crate::voice::VoiceBand::Low),
+            (80.0, crate::voice::VoiceBand::Low),
+            (120.0, crate::voice::VoiceBand::Low),
+            (159.0, crate::voice::VoiceBand::Low),
+            (160.0, crate::voice::VoiceBand::Default),
+            (180.0, crate::voice::VoiceBand::Default),
+            (220.0, crate::voice::VoiceBand::Default),
+            (221.0, crate::voice::VoiceBand::Mid),
+            (280.0, crate::voice::VoiceBand::Mid),
+            (320.0, crate::voice::VoiceBand::High),
+            (440.0, crate::voice::VoiceBand::High),
+        ] {
+            let samples: Vec<f32> = (0..(sample_rate * 0.08) as usize)
+                .map(|index| {
+                    let phase = std::f32::consts::TAU * frequency * index as f32 / sample_rate;
+                    0.05 * phase.sin()
+                })
+                .collect();
+            let detected = detector.detect(&samples, sample_rate).unwrap().unwrap();
+            assert!(
+                (detected - frequency).abs() < 4.0,
+                "expected {frequency} Hz, got {detected} Hz"
+            );
+            assert_eq!(
+                crate::voice::VoiceBand::from_frequency(Some(detected)),
+                expected,
+                "frequency {frequency} Hz was detected as {detected} Hz"
+            );
+        }
+    }
+
+    #[test]
     fn voice_pitch_rejects_rumble_without_losing_low_voices() {
         for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
             for frequency in [80.0, 120.0, 220.0, 400.0] {
@@ -772,6 +910,29 @@ mod tests {
         assert_eq!(
             try_frequency_spectrum(&[f32::NAN], 48_000.0),
             Err(AnalysisError::NonFiniteSample)
+        );
+    }
+
+    #[test]
+    fn analyzed_frequency_bars_follow_the_input_spectrum() {
+        let sample_rate = 48_000.0;
+        let lower_tone = analyze_samples(&sine(440.0, 0.1, sample_rate), sample_rate);
+        let higher_tone = analyze_samples(&sine(1_760.0, 0.1, sample_rate), sample_rate);
+        let strongest_band = |analysis: &Analysis| {
+            analysis
+                .frequency_bands_dbfs
+                .iter()
+                .enumerate()
+                .max_by(|(_, left), (_, right)| left.total_cmp(right))
+                .unwrap()
+                .0
+        };
+
+        assert_eq!(strongest_band(&lower_tone), 3);
+        assert_eq!(strongest_band(&higher_tone), 5);
+        assert_ne!(
+            lower_tone.frequency_bands_dbfs,
+            higher_tone.frequency_bands_dbfs
         );
     }
 

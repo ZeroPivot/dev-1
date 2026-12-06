@@ -57,6 +57,7 @@ pub fn amplitude_to_db(amplitude: f32) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VoiceBand {
+    Default,
     Low,
     Mid,
     High,
@@ -64,25 +65,24 @@ pub enum VoiceBand {
 }
 
 impl VoiceBand {
-    pub const ALL: [Self; 3] = [Self::Low, Self::Mid, Self::High];
+    pub const ALL: [Self; 4] = [Self::Default, Self::Low, Self::Mid, Self::High];
 
     pub fn from_frequency(frequency_hz: Option<f32>) -> Self {
-        match frequency_hz {
-            Some(frequency) if frequency.is_finite() && frequency > 0.0 && frequency < 160.0 => {
-                Self::Low
-            }
-            Some(frequency)
-                if frequency.is_finite() && frequency >= 160.0 && frequency <= 300.0 =>
-            {
-                Self::Mid
-            }
-            Some(frequency) if frequency.is_finite() && frequency > 300.0 => Self::High,
+        let frequency = frequency_hz
+            .filter(|frequency| frequency.is_finite() && *frequency > 0.0)
+            .map(f32::round);
+        match frequency {
+            Some(frequency) if frequency < 160.0 => Self::Low,
+            Some(frequency) if (160.0..=220.0).contains(&frequency) => Self::Default,
+            Some(frequency) if frequency > 220.0 && frequency <= 300.0 => Self::Mid,
+            Some(frequency) if frequency > 300.0 => Self::High,
             _ => Self::Unknown,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Default => "Default",
             Self::Low => "Low",
             Self::Mid => "Mid",
             Self::High => "High",
@@ -92,6 +92,7 @@ impl VoiceBand {
 
     pub fn cli_name(self) -> &'static str {
         match self {
+            Self::Default => "default",
             Self::Low => "low",
             Self::Mid => "mid",
             Self::High => "high",
@@ -101,8 +102,9 @@ impl VoiceBand {
 
     pub fn range_label(self) -> &'static str {
         match self {
+            Self::Default => "160-220 Hz",
             Self::Low => "below 160 Hz",
-            Self::Mid => "160-300 Hz",
+            Self::Mid => "above 220 to 300 Hz",
             Self::High => "above 300 Hz",
             Self::Unknown => "no stable pitch",
         }
@@ -110,6 +112,7 @@ impl VoiceBand {
 
     pub fn from_cli_name(name: &str) -> Option<Self> {
         match name.to_ascii_lowercase().as_str() {
+            "default" => Some(Self::Default),
             "low" => Some(Self::Low),
             "mid" => Some(Self::Mid),
             "high" => Some(Self::High),
@@ -119,15 +122,17 @@ impl VoiceBand {
 
     pub fn index(self) -> Option<usize> {
         match self {
-            Self::Low => Some(0),
-            Self::Mid => Some(1),
-            Self::High => Some(2),
+            Self::Default => Some(0),
+            Self::Low => Some(1),
+            Self::Mid => Some(2),
+            Self::High => Some(3),
             Self::Unknown => None,
         }
     }
 
-    pub fn gain_db(self, low: f32, mid: f32, high: f32) -> f32 {
+    pub fn gain_db(self, default: f32, low: f32, mid: f32, high: f32) -> f32 {
         match self {
+            Self::Default => default,
             Self::Low => low,
             Self::Mid => mid,
             Self::High => high,
@@ -157,39 +162,43 @@ impl VoiceBandTracker {
         state: AvatarState,
     ) -> VoiceBand {
         let detected = match (self.band, frequency_hz) {
-            // A confirmed low voice can drift slightly sharp without changing artwork.
-            (Some(VoiceBand::Low), Some(hz)) if (160.0..170.0).contains(&hz) => VoiceBand::Low,
+            (Some(VoiceBand::Low), Some(hz)) if hz.is_finite() && hz > 0.0 && hz < 175.0 => {
+                VoiceBand::Low
+            }
+            (Some(VoiceBand::Default), Some(hz)) if (145.0..=235.0).contains(&hz) => {
+                VoiceBand::Default
+            }
+            (Some(VoiceBand::Mid), Some(hz)) if (205.0..=315.0).contains(&hz) => VoiceBand::Mid,
+            (Some(VoiceBand::High), Some(hz)) if hz.is_finite() && hz > 285.0 => VoiceBand::High,
             _ => VoiceBand::from_frequency(frequency_hz),
         };
         if detected != VoiceBand::Unknown {
             self.unpitched_elapsed = 0.0;
-            match self.band {
-                Some(current) if current == detected => {
-                    self.candidate_band = None;
+            if self.band == Some(detected) {
+                self.candidate_band = None;
+                self.candidate_elapsed = 0.0;
+            } else if self.band.is_none() && detected != VoiceBand::Low {
+                self.band = Some(detected);
+                self.candidate_band = None;
+                self.candidate_elapsed = 0.0;
+            } else {
+                if self.candidate_band == Some(detected) {
+                    self.candidate_elapsed += dt.max(0.0);
+                } else {
+                    self.candidate_band = Some(detected);
                     self.candidate_elapsed = 0.0;
                 }
-                Some(_) => {
-                    if self.candidate_band == Some(detected) {
-                        self.candidate_elapsed += dt.max(0.0);
-                    } else {
-                        self.candidate_band = Some(detected);
-                        self.candidate_elapsed = 0.0;
-                    }
-                    let mut confirmation = if state == AvatarState::Loud {
-                        0.25
-                    } else {
-                        0.10
-                    };
-                    if self.band == Some(VoiceBand::Low) {
-                        confirmation += self.extra_low_hold_seconds;
-                    }
-                    if self.candidate_elapsed >= confirmation {
-                        self.band = Some(detected);
-                        self.candidate_band = None;
-                        self.candidate_elapsed = 0.0;
-                    }
+                let mut confirmation = if detected == VoiceBand::Low {
+                    0.75
+                } else if state == AvatarState::Loud {
+                    0.4
+                } else {
+                    0.25
+                };
+                if self.band == Some(VoiceBand::Low) {
+                    confirmation += self.extra_low_hold_seconds;
                 }
-                None => {
+                if self.candidate_elapsed >= confirmation {
                     self.band = Some(detected);
                     self.candidate_band = None;
                     self.candidate_elapsed = 0.0;
@@ -228,12 +237,13 @@ impl VoiceBandTracker {
 pub fn frequency_adjusted_db(
     db: f32,
     frequency_hz: Option<f32>,
+    default_gain_db: f32,
     low_gain_db: f32,
     mid_gain_db: f32,
     high_gain_db: f32,
 ) -> (f32, VoiceBand, f32) {
     let band = VoiceBand::from_frequency(frequency_hz);
-    let gain = band.gain_db(low_gain_db, mid_gain_db, high_gain_db);
+    let gain = band.gain_db(default_gain_db, low_gain_db, mid_gain_db, high_gain_db);
     (db + gain, band, gain)
 }
 
@@ -317,6 +327,8 @@ pub struct VoiceState {
     loud_elapsed: f32,
 }
 
+const LOUD_CONFIRMATION_SECONDS: f32 = 1.0;
+
 impl Default for VoiceState {
     fn default() -> Self {
         Self {
@@ -354,7 +366,9 @@ impl VoiceState {
         }
         self.state = match self.state {
             AvatarState::Idle if level >= self.gate_db + 4.0 => AvatarState::Talking,
-            AvatarState::Talking if self.loud_elapsed >= 0.18 => AvatarState::Loud,
+            AvatarState::Talking if self.loud_elapsed >= LOUD_CONFIRMATION_SECONDS => {
+                AvatarState::Loud
+            }
             AvatarState::Talking if level < self.gate_db => AvatarState::Idle,
             AvatarState::Loud if level < self.gate_db + self.loud_delta_db - 4.0 => {
                 AvatarState::Talking
@@ -369,9 +383,15 @@ impl VoiceState {
 mod tests {
     use super::*;
 
+    fn confirm_low_band(tracker: &mut VoiceBandTracker, dt: f32) {
+        for _ in 0..(1.0 / dt).ceil() as usize {
+            tracker.update(Some(120.0), dt);
+        }
+    }
+
     fn settle(voice: &mut VoiceState, db: f32) -> AvatarState {
         let mut state = AvatarState::Idle;
-        for _ in 0..60 {
+        for _ in 0..90 {
             state = voice.update(db, 1.0 / 60.0);
         }
         state
@@ -399,14 +419,42 @@ mod tests {
             let mut voice = VoiceState::default();
             let dt = 1.0 / fps as f32;
             assert_eq!(voice.update(-5.0, dt), AvatarState::Talking);
-            for _ in 0..fps / 10 {
+            for _ in 0..fps - 1 {
                 assert_eq!(voice.update(-5.0, dt), AvatarState::Talking);
             }
-            for _ in 0..fps / 10 {
+            for _ in 0..3 {
                 voice.update(-5.0, dt);
             }
-            assert_eq!(voice.update(-5.0, dt), AvatarState::Loud);
+            assert_eq!(voice.current(), AvatarState::Loud);
         }
+    }
+
+    #[test]
+    fn default_loud_confirmation_requires_sustained_input() {
+        let mut voice = VoiceState::default();
+        assert_eq!(voice.update(-5.0, 0.05), AvatarState::Talking);
+        for _ in 0..17 {
+            assert_eq!(voice.update(-5.0, 0.05), AvatarState::Talking);
+        }
+        for _ in 0..5 {
+            voice.update(-5.0, 0.05);
+        }
+        assert_eq!(voice.current(), AvatarState::Loud);
+    }
+
+    #[test]
+    fn low_pitch_does_not_bypass_loud_confirmation_while_band_is_unknown() {
+        let mut tracker = VoiceBandTracker::default();
+        let mut voice = VoiceState::default();
+        for _ in 0..19 {
+            let pitch = Some(100.0);
+            tracker.update(pitch, 0.05);
+            assert_eq!(voice.update(-5.0, 0.05), AvatarState::Talking);
+        }
+        for _ in 0..5 {
+            voice.update(-5.0, 0.05);
+        }
+        assert_eq!(voice.current(), AvatarState::Loud);
     }
 
     #[test]
@@ -414,11 +462,14 @@ mod tests {
         let mut voice = VoiceState::default();
         let dt = 0.02;
         settle(&mut voice, -30.0);
-        for _ in 0..6 {
+        for _ in 0..35 {
             assert_eq!(voice.update(-12.0, dt), AvatarState::Talking);
         }
         assert_eq!(voice.update(-25.0, dt), AvatarState::Talking);
-        for _ in 0..7 {
+        for _ in 0..15 {
+            assert_eq!(voice.update(-12.0, dt), AvatarState::Talking);
+        }
+        for _ in 0..3 {
             voice.update(-12.0, dt);
         }
         assert_eq!(voice.current(), AvatarState::Loud);
@@ -464,14 +515,14 @@ mod tests {
     #[test]
     fn pitch_tracking_holds_dropouts_and_smooths_changes() {
         let mut tracker = VoicePitchTracker::default();
-        assert_eq!(tracker.update(Some(220.0), 0.05), Some(220.0));
-        assert_eq!(tracker.update(Some(222.0), 0.05), Some(220.7));
-        assert_eq!(tracker.update(None, 0.1), Some(220.7));
-        assert_eq!(tracker.update(None, 0.1), Some(220.7));
+        assert_eq!(tracker.update(Some(218.0), 0.05), Some(218.0));
+        assert_eq!(tracker.update(Some(220.0), 0.05), Some(218.7));
+        assert_eq!(tracker.update(None, 0.1), Some(218.7));
+        assert_eq!(tracker.update(None, 0.1), Some(218.7));
         assert_eq!(tracker.update(None, 0.1), None);
 
         let mut stable = VoicePitchTracker::default();
-        stable.update(Some(220.0), 0.05);
+        stable.update(Some(218.0), 0.05);
         assert_eq!(stable.update(Some(440.0), 0.05), Some(440.0));
         assert!((stable.update(Some(440.0), 0.05).unwrap() - 440.0).abs() < 20.0);
     }
@@ -545,9 +596,17 @@ mod tests {
 
     #[test]
     fn voice_frequency_bands_apply_independent_gain() {
-        assert_eq!(VoiceBand::from_frequency(Some(125.0)), VoiceBand::Low);
-        assert_eq!(VoiceBand::from_frequency(Some(220.0)), VoiceBand::Mid);
-        assert_eq!(VoiceBand::from_frequency(Some(440.0)), VoiceBand::High);
+        for (frequency, expected) in [
+            (159.0, VoiceBand::Low),
+            (160.0, VoiceBand::Default),
+            (220.0, VoiceBand::Default),
+            (220.376, VoiceBand::Default),
+            (221.0, VoiceBand::Mid),
+            (300.0, VoiceBand::Mid),
+            (301.0, VoiceBand::High),
+        ] {
+            assert_eq!(VoiceBand::from_frequency(Some(frequency)), expected);
+        }
         assert_eq!(VoiceBand::from_frequency(Some(0.0)), VoiceBand::Unknown);
         assert_eq!(
             VoiceBand::from_frequency(Some(f32::NAN)),
@@ -555,16 +614,66 @@ mod tests {
         );
         assert_eq!(VoiceBand::from_frequency(None), VoiceBand::Unknown);
         assert_eq!(
-            frequency_adjusted_db(-30.0, Some(125.0), 6.0, 0.0, -4.0),
+            frequency_adjusted_db(-30.0, Some(125.0), 2.0, 6.0, 0.0, -4.0),
             (-24.0, VoiceBand::Low, 6.0)
         );
         assert_eq!(
-            frequency_adjusted_db(-30.0, Some(440.0), 6.0, 0.0, -4.0),
+            frequency_adjusted_db(-30.0, Some(180.0), 2.0, 6.0, 0.0, -4.0),
+            (-28.0, VoiceBand::Default, 2.0)
+        );
+        assert_eq!(
+            frequency_adjusted_db(-30.0, Some(440.0), 2.0, 6.0, 0.0, -4.0),
             (-34.0, VoiceBand::High, -4.0)
         );
         assert_eq!(
-            frequency_adjusted_db(-30.0, None, 6.0, 0.0, -4.0),
+            frequency_adjusted_db(-30.0, None, 2.0, 6.0, 0.0, -4.0),
             (-30.0, VoiceBand::Unknown, 0.0)
+        );
+    }
+
+    #[test]
+    fn band_changes_ignore_pitch_jitter_until_a_new_band_is_sustained() {
+        let mut tracker = VoiceBandTracker::default();
+        assert_eq!(tracker.update(Some(150.0), 0.05), VoiceBand::Unknown);
+        confirm_low_band(&mut tracker, 0.05);
+        assert_eq!(tracker.update(Some(150.0), 0.05), VoiceBand::Low);
+
+        for hz in [160.0, 178.0, 158.0, 172.0] {
+            assert_eq!(tracker.update(Some(hz), 0.05), VoiceBand::Low);
+        }
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Low);
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Low);
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Low);
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Low);
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Low);
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Default);
+
+        for hz in [220.0, 230.0, 235.0] {
+            assert_eq!(tracker.update(Some(hz), 0.05), VoiceBand::Default);
+        }
+        for _ in 0..6 {
+            tracker.update(Some(240.0), 0.05);
+        }
+        assert_eq!(tracker.update(Some(240.0), 0.05), VoiceBand::Mid);
+        for hz in [299.0, 310.0, 301.0, 314.0] {
+            assert_eq!(tracker.update(Some(hz), 0.05), VoiceBand::Mid);
+        }
+    }
+
+    #[test]
+    fn low_band_requires_longer_confirmation_than_other_bands() {
+        let mut tracker = VoiceBandTracker::default();
+        assert_eq!(tracker.update(Some(220.0), 0.05), VoiceBand::Default);
+
+        for _ in 0..8 {
+            assert_eq!(tracker.update(Some(120.0), 0.05), VoiceBand::Default);
+        }
+        for _ in 0..20 {
+            tracker.update(Some(120.0), 0.05);
+        }
+        assert_eq!(
+            tracker.active_for_state(AvatarState::Talking, false),
+            VoiceBand::Low
         );
     }
 
@@ -575,7 +684,7 @@ mod tests {
 
         let mut boosted = VoiceState::default();
         let base_db = -52.0;
-        let boosted_db = base_db + VoiceBand::Low.gain_db(12.0, 0.0, 0.0);
+        let boosted_db = base_db + VoiceBand::Low.gain_db(0.0, 12.0, 0.0, 0.0);
         assert_eq!(boosted.update(boosted_db, 1.0 / 60.0), AvatarState::Talking);
     }
 
@@ -583,16 +692,19 @@ mod tests {
     fn low_reaches_loud_even_with_negative_gain_and_boundary_drift() {
         let mut tracker = VoiceBandTracker::default();
         let mut voice = VoiceState::default();
-        for hz in [155.0, 169.9] {
-            for _ in 0..60 {
+        for hz in [155.0, 174.9] {
+            for _ in 0..90 {
                 let band = tracker.update_for_state(Some(hz), 1.0 / 60.0, voice.current());
-                let state = voice.update(-1.0 + band.gain_db(-18.0, 0.0, 0.0), 1.0 / 60.0);
-                assert_eq!(tracker.active_for_state(state, false), VoiceBand::Low);
+                let state = voice.update(-1.0 + band.gain_db(0.0, -18.0, 0.0, 0.0), 1.0 / 60.0);
+                let active_band = tracker.active_for_state(state, false);
+                if band != VoiceBand::Unknown {
+                    assert_eq!(active_band, VoiceBand::Low);
+                }
             }
             assert_eq!(voice.current(), AvatarState::Loud);
         }
-        for (hz, expected) in [(170.0, VoiceBand::Mid), (400.0, VoiceBand::High)] {
-            for _ in 0..20 {
+        for (hz, expected) in [(175.0, VoiceBand::Default), (400.0, VoiceBand::High)] {
+            for _ in 0..30 {
                 tracker.update_for_state(Some(hz), 1.0 / 60.0, voice.current());
             }
             let band = tracker.active_for_state(voice.current(), false);
@@ -604,12 +716,12 @@ mod tests {
     fn extra_hold_delays_only_exiting_low() {
         let mut tracker = VoiceBandTracker::default();
         tracker.extra_low_hold_seconds = 0.5;
-        tracker.update(Some(120.0), 0.05);
-        for _ in 0..12 {
-            assert_eq!(tracker.update(Some(220.0), 0.05), VoiceBand::Low);
+        confirm_low_band(&mut tracker, 0.05);
+        for _ in 0..15 {
+            assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Low);
         }
-        assert_eq!(tracker.update(Some(220.0), 0.05), VoiceBand::Mid);
-        for _ in 0..3 {
+        assert_eq!(tracker.update(Some(180.0), 0.05), VoiceBand::Default);
+        for _ in 0..6 {
             tracker.update(Some(400.0), 0.05);
         }
         assert_eq!(
@@ -621,6 +733,7 @@ mod tests {
     #[test]
     fn loud_ignores_brief_pitch_jitter_but_follows_sustained_high_pitch() {
         let mut tracker = VoiceBandTracker::default();
+        confirm_low_band(&mut tracker, 0.05);
         assert_eq!(
             tracker.update_for_state(Some(120.0), 0.05, AvatarState::Talking),
             VoiceBand::Low
@@ -644,7 +757,7 @@ mod tests {
             tracker.update_for_state(Some(120.0), 0.05, AvatarState::Loud),
             VoiceBand::Low
         );
-        for _ in 0..6 {
+        for _ in 0..10 {
             tracker.update_for_state(Some(400.0), 0.05, AvatarState::Loud);
         }
         assert_eq!(
@@ -656,16 +769,29 @@ mod tests {
     #[test]
     fn pitch_dropouts_keep_the_same_gain_briefly_then_expire() {
         for (frequency, band, gain) in [
+            (180.0, VoiceBand::Default, -3.0),
             (120.0, VoiceBand::Low, 6.0),
-            (220.0, VoiceBand::Mid, -3.0),
+            (260.0, VoiceBand::Mid, 0.0),
             (440.0, VoiceBand::High, 12.0),
         ] {
             let mut tracker = VoiceBandTracker::default();
-            assert_eq!(tracker.update(Some(frequency), 0.1), band);
+            if band == VoiceBand::Low {
+                confirm_low_band(&mut tracker, 0.05);
+            } else {
+                assert_eq!(tracker.update(Some(frequency), 0.1), band);
+            }
             assert_eq!(tracker.update(None, 0.1), band);
-            assert_eq!(tracker.update(None, 0.1).gain_db(6.0, -3.0, 12.0), gain);
+            assert_eq!(
+                tracker.update(None, 0.1).gain_db(-3.0, 6.0, 0.0, 12.0),
+                gain
+            );
             assert_eq!(tracker.update(None, 0.36), VoiceBand::Unknown);
-            assert_eq!(tracker.update(Some(frequency), 0.1), band);
+            if band == VoiceBand::Low {
+                assert_eq!(tracker.update(Some(frequency), 0.1), VoiceBand::Unknown);
+                confirm_low_band(&mut tracker, 0.05);
+            } else {
+                assert_eq!(tracker.update(Some(frequency), 0.1), band);
+            }
             tracker.reset();
             assert_eq!(tracker.update(None, 0.01), VoiceBand::Unknown);
         }
@@ -674,6 +800,7 @@ mod tests {
     #[test]
     fn idle_and_mute_restore_global_artwork_and_animation() {
         let mut tracker = VoiceBandTracker::default();
+        confirm_low_band(&mut tracker, 0.05);
         assert_eq!(tracker.update(Some(120.0), 0.1), VoiceBand::Low);
         assert_eq!(
             tracker.active_for_state(AvatarState::Talking, false),
@@ -696,13 +823,14 @@ mod tests {
     fn loud_voice_preserves_band_gain_across_short_pitch_dropouts() {
         let mut tracker = VoiceBandTracker::default();
         let mut voice = VoiceState::default();
+        confirm_low_band(&mut tracker, 1.0 / 60.0);
         for frame in 0..60 {
             let pitch = if frame % 12 < 6 { Some(120.0) } else { None };
             let band = tracker.update(pitch, 1.0 / 60.0);
             assert_eq!(band, VoiceBand::Low);
-            voice.update(-25.0 + band.gain_db(8.0, 0.0, 0.0), 1.0 / 60.0);
+            voice.update(-25.0 + band.gain_db(0.0, 8.0, 0.0, 0.0), 1.0 / 60.0);
         }
-        assert_eq!(voice.update(-17.0, 1.0 / 60.0), AvatarState::Loud);
+        assert_eq!(settle(&mut voice, -17.0), AvatarState::Loud);
         assert_eq!(settle(&mut voice, -90.0), AvatarState::Idle);
         tracker.reset();
         assert_eq!(tracker.update(None, 1.0 / 60.0), VoiceBand::Unknown);
@@ -713,7 +841,8 @@ mod tests {
         let sample_rate = 48_000.0;
         for (frequency, expected) in [
             (120.0, VoiceBand::Low),
-            (220.0, VoiceBand::Mid),
+            (180.0, VoiceBand::Default),
+            (260.0, VoiceBand::Mid),
             (440.0, VoiceBand::High),
         ] {
             for amplitude in [0.02_f32, 0.9, 1.8] {

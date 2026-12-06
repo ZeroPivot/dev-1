@@ -179,13 +179,14 @@ fn parse_controls(value: Dynamic) -> Result<ScriptControls, ScriptError> {
     if let Some(value) = map.get("band") {
         controls.band = match text(value, "band")?.as_str() {
             "auto" => None,
+            "default" => Some(VoiceBand::Default),
             "low" => Some(VoiceBand::Low),
             "mid" => Some(VoiceBand::Mid),
             "high" => Some(VoiceBand::High),
             "global" | "unpitched" => Some(VoiceBand::Unknown),
             other => {
                 return Err(ScriptError::InvalidOutput(format!(
-                    "band `{other}` must be low, mid, high, global, or auto"
+                    "band `{other}` must be default, low, mid, high, global, or auto"
                 )));
             }
         };
@@ -340,5 +341,15 @@ mod tests {
             ScriptRuntime::from_source("let value = 1;"),
             Err(ScriptError::MissingUpdate)
         ));
+    }
+
+    #[test]
+    fn scripts_can_select_the_default_pitch_band() {
+        let mut runtime =
+            ScriptRuntime::from_source(r#"fn update(input) { #{ band: "default" } }"#).unwrap();
+        assert_eq!(
+            runtime.update(ScriptInput::default()).unwrap().band,
+            Some(VoiceBand::Default)
+        );
     }
 }

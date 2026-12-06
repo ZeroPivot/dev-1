@@ -63,8 +63,9 @@ dist/
     README.md, MANUAL.md    companion instructions
   docs/
   examples/
+    games/                 complete playable Ruby game examples
   licenses/
-selenite-20.0.0-rc.1-portable.tar.gz
+selenite-20.0.0-rc.3-portable.tar.gz
 ```
 
 `./package.sh` builds Selenite with embedded Ruby support (`scripting`) and the
@@ -77,15 +78,23 @@ Set `SELENITE_NATIVE_VIDEO=1` when the matching FFmpeg development libraries
 are available to compile the in-process `video-rs` backend.
 `mic_freq` workspace package, so the extraction bundle includes the organizer,
 IDE, game runtime and voice-avatar studio together.
+The portable packages also include the complete [`examples/games/`](../examples/games/README.md)
+catalog; the archive records its input digest so distribution does not reuse
+an older bundle after a game example changes. `mic_freq/` includes its
+executable, pose artwork, manuals and Rhai examples.
+To copy every bundled game into a profile as launchable Ruby cells, run
+`./run.sh --script examples/games/add_games_to_grid.rb --profile default`.
+The helper copies each script into the selected grid's managed assets and
+skips filenames already present.
 
-To keep earlier bundles, use `./package.sh --output dist-v11 --verify` (or add
-`--game --output dist-game-v11` for the runtime-only package). Existing output
+To keep earlier bundles, use `./package.sh --output dist-v20 --verify` (or add
+`--game --output dist-game-v20` for the runtime-only package). Existing output
 folders without recognized Selenite package metadata are not removed. The
-package metadata includes project, IDE, terminal, native API and `mic_freq`
+package metadata includes project, IDE, terminal, QR generation, native API and `mic_freq`
 capabilities, plus the companion's version, direct binary, optional shell shim,
 asset and manual paths.
-Run `./dist-v11/run-ide.sh` for the starter, or pass your own project directory.
-Run `./dist-v11/mic_freq/mic_freq` directly for the studio. It accepts the same
+Run `./dist-v20/run-ide.sh` for the starter, or pass your own project directory.
+Run `./dist-v20/mic_freq/mic_freq` directly for the studio. It accepts the same
 folder, `--device`, `--capture` and `--list-devices` arguments as the optional
 compatibility launcher.
 
@@ -94,7 +103,7 @@ there is no Cargo build step, source checkout or shell launcher required:
 
 ```sh
 mkdir selenite-suite
-tar -xzf selenite-20.0.0-rc.1-portable.tar.gz -C selenite-suite
+tar -xzf selenite-20.0.0-rc.3-portable.tar.gz -C selenite-suite
 ./selenite-suite/selenite
 ./selenite-suite/selenite --ide
 ./selenite-suite/mic_freq/mic_freq --capture
@@ -102,15 +111,14 @@ tar -xzf selenite-20.0.0-rc.1-portable.tar.gz -C selenite-suite
 
 ## Distribute Into Your Home
 
-`distribute.sh` copies the full archive into `$HOME` and extracts it into
-`$HOME/selenite-VERSION` by default, such as
-`/home/aylon-ayrlon/selenite-20.0.0-rc.1`. It requires Python 3.11 with safe tar
+`distribute.sh` copies the full archive into `$HOME` and updates
+`$HOME/selenite` by default. It requires Python 3.11 with safe tar
 extraction support (Python 3.12+ recommended) and Cargo with registry access to
 check dependency updates, even when using an existing archive. Build first as
 your normal user:
 
 ```sh
-./package.sh --output dist-v11 --verify
+./package.sh --output dist-v20 --verify
 ./distribute.sh --dry-run
 ./distribute.sh
 ```
@@ -119,14 +127,14 @@ The default destination uses your writable home directory and normally does not
 require elevated permissions. You can choose another installation directory:
 
 ```sh
-./distribute.sh --destination "$HOME/selenite-20.0.0-rc.1"
+./distribute.sh --destination "$HOME/selenite"
 ```
 
 The installed `audio-video-batch.sh` automatically uses the adjacent Selenite
 executable and converts MP3s in a directory with embedded artwork:
 
 ```sh
-"$HOME/selenite-20.0.0-rc.1/audio-video-batch.sh" "$HOME/Music"
+"$HOME/selenite/audio-video-batch.sh" "$HOME/Music"
 ```
 
 It skips existing MP4 outputs by default; pass `--overwrite` to replace them.
@@ -138,8 +146,8 @@ edits and other save files, are also left in place. Back up anything you want
 to keep and close running apps before updating.
 The home directory itself, the source checkout and unrelated destinations are
 protected; existing targets must contain recognized Selenite package metadata.
-The script verifies a matching release
-checksum when available, requires the full organizer/IDE/game/mic_freq bundle,
+The script requires and verifies a matching release
+checksum, requires the full organizer/IDE/game/mic_freq bundle,
 rejects archive traversal and unsafe links, and extracts through a temporary
 directory. The archive and a `.sha256` checksum are kept beside the installation;
 `distribution-info.json` records its version, archive digest and component metadata.
@@ -152,7 +160,12 @@ the bundled starter project remains editable. It never builds Cargo artifacts
 as root. `--build` rebuilds before a normal-user distribution, `--archive FILE`
 selects an existing full bundle, and `--dry-run` makes no filesystem changes.
 
-`package.sh` refreshes `selenite-VERSION-SHA256SUMS` whenever it builds an archive.
+`package.sh` refreshes `selenite-VERSION-SHA256SUMS` with only the archive built
+in that run and writes a matching `<archive>.sha256` sidecar. The sidecar lets
+each package retain its own checksum when both the full and game-only bundles
+are built.
+Run `python3 tests/packaging_safety_test.py` to check that packaging and
+distribution reject destructive paths inside the source checkout.
 
 ## Build the game-only runtime (optional)
 
@@ -179,7 +192,7 @@ dist-game/
   docs/
   examples/games/
   licenses/
-selenite-game-20.0.0-rc.1-portable.tar.gz
+selenite-game-20.0.0-rc.3-portable.tar.gz
 ```
 
 The game-only bundle intentionally does **not** include the organizer, IDE or
@@ -313,8 +326,8 @@ working OpenGL, Pillow, and, for native organizer tests, `cc` and X11 developmen
 headers. They open temporary windows and close them automatically:
 
 ```sh
-  python3 tests/game_runtime_smoke.py --archive selenite-20.0.0-rc.1-portable.tar.gz \
-  --graphics --artifacts test-artifacts/integration-20.0.0-rc.1
+  python3 tests/game_runtime_smoke.py --archive selenite-20.0.0-rc.3-portable.tar.gz \
+  --graphics --artifacts test-artifacts/integration-20.0.0-rc.3
 python3 tests/game_runtime_smoke.py --graphics
 python3 tests/network_runtime_smoke.py --graphics
 ```

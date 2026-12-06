@@ -8,6 +8,11 @@ pub const GATE_MIN_DB: f32 = -120.0;
 pub const GATE_MAX_DB: f32 = 0.0;
 pub const LOUD_OFFSET_MIN_DB: f32 = 4.0;
 pub const LOUD_OFFSET_MAX_DB: f32 = 120.0;
+const SETTINGS_VERSION: u32 = 1;
+
+fn legacy_settings_version() -> u32 {
+    0
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,8 +39,11 @@ impl Default for FrequencyProfile {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    #[serde(default = "legacy_settings_version")]
+    pub settings_version: u32,
     pub gate_db: f32,
     pub loud_delta_db: f32,
+    pub default_voice_gain_db: f32,
     pub low_voice_gain_db: f32,
     pub extra_low_hold_seconds: f32,
     pub mid_voice_gain_db: f32,
@@ -47,6 +55,7 @@ pub struct Settings {
     pub background: usize,
     pub device: Option<String>,
     pub assets: Option<PathBuf>,
+    pub default_profile: FrequencyProfile,
     pub low_profile: FrequencyProfile,
     pub mid_profile: FrequencyProfile,
     pub high_profile: FrequencyProfile,
@@ -55,8 +64,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            settings_version: SETTINGS_VERSION,
             gate_db: -45.0,
             loud_delta_db: 24.0,
+            default_voice_gain_db: 0.0,
             low_voice_gain_db: 0.0,
             extra_low_hold_seconds: 0.0,
             mid_voice_gain_db: 0.0,
@@ -68,6 +79,7 @@ impl Default for Settings {
             background: 0,
             device: None,
             assets: None,
+            default_profile: FrequencyProfile::default(),
             low_profile: FrequencyProfile::default(),
             mid_profile: FrequencyProfile::default(),
             high_profile: FrequencyProfile::default(),
@@ -82,6 +94,10 @@ impl Settings {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(error) => return Err(error.into()),
         };
+        if settings.settings_version < SETTINGS_VERSION {
+            settings.default_profile.blink = settings.blink;
+            settings.settings_version = SETTINGS_VERSION;
+        }
         settings.gate_db = finite_clamp(settings.gate_db, GATE_MIN_DB, GATE_MAX_DB, -45.0);
         settings.loud_delta_db = finite_clamp(
             settings.loud_delta_db,
@@ -89,6 +105,8 @@ impl Settings {
             LOUD_OFFSET_MAX_DB,
             24.0,
         );
+        settings.default_voice_gain_db =
+            finite_clamp(settings.default_voice_gain_db, -18.0, 18.0, 0.0);
         settings.low_voice_gain_db = finite_clamp(settings.low_voice_gain_db, -18.0, 18.0, 0.0);
         settings.extra_low_hold_seconds =
             finite_clamp(settings.extra_low_hold_seconds, 0.0, 1.0, 0.0);
@@ -96,6 +114,7 @@ impl Settings {
         settings.high_voice_gain_db = finite_clamp(settings.high_voice_gain_db, -18.0, 18.0, 0.0);
         settings.bounce = finite_clamp(settings.bounce, 0.0, 2.0, 1.0);
         settings.scale = finite_clamp(settings.scale, 0.2, 1.0, 1.0);
+        settings.default_profile.clamp();
         settings.low_profile.clamp();
         settings.mid_profile.clamp();
         settings.high_profile.clamp();
@@ -105,6 +124,7 @@ impl Settings {
 
     pub fn frequency_profile(&self, band: VoiceBand) -> Option<&FrequencyProfile> {
         match band {
+            VoiceBand::Default => Some(&self.default_profile),
             VoiceBand::Low => Some(&self.low_profile),
             VoiceBand::Mid => Some(&self.mid_profile),
             VoiceBand::High => Some(&self.high_profile),
@@ -114,6 +134,7 @@ impl Settings {
 
     pub fn frequency_profile_mut(&mut self, band: VoiceBand) -> Option<&mut FrequencyProfile> {
         match band {
+            VoiceBand::Default => Some(&mut self.default_profile),
             VoiceBand::Low => Some(&mut self.low_profile),
             VoiceBand::Mid => Some(&mut self.mid_profile),
             VoiceBand::High => Some(&mut self.high_profile),
@@ -123,6 +144,7 @@ impl Settings {
 
     pub fn frequency_gain(&self, band: VoiceBand) -> Option<f32> {
         match band {
+            VoiceBand::Default => Some(self.default_voice_gain_db),
             VoiceBand::Low => Some(self.low_voice_gain_db),
             VoiceBand::Mid => Some(self.mid_voice_gain_db),
             VoiceBand::High => Some(self.high_voice_gain_db),
@@ -132,6 +154,7 @@ impl Settings {
 
     pub fn set_frequency_gain(&mut self, band: VoiceBand, gain_db: f32) -> bool {
         let target = match band {
+            VoiceBand::Default => &mut self.default_voice_gain_db,
             VoiceBand::Low => &mut self.low_voice_gain_db,
             VoiceBand::Mid => &mut self.mid_voice_gain_db,
             VoiceBand::High => &mut self.high_voice_gain_db,
@@ -315,6 +338,7 @@ mod tests {
         let settings = Settings {
             gate_db: 20.0,
             loud_delta_db: 150.0,
+            default_voice_gain_db: -100.0,
             low_voice_gain_db: 100.0,
             mid_voice_gain_db: 9.0,
             high_voice_gain_db: -100.0,
@@ -328,12 +352,18 @@ mod tests {
                 mirror: true,
                 blink: false,
             },
+            default_profile: FrequencyProfile {
+                enabled: true,
+                blink: true,
+                ..FrequencyProfile::default()
+            },
             ..Default::default()
         };
         settings.save(&path).unwrap();
         let loaded = Settings::load(&path).unwrap();
         assert_eq!(loaded.gate_db, 0.0);
         assert_eq!(loaded.loud_delta_db, 120.0);
+        assert_eq!(loaded.default_voice_gain_db, -18.0);
         assert_eq!(loaded.low_voice_gain_db, 18.0);
         assert_eq!(loaded.mid_voice_gain_db, 9.0);
         assert_eq!(loaded.high_voice_gain_db, -18.0);
@@ -343,6 +373,7 @@ mod tests {
         assert_eq!(loaded.mid_profile.scale, 1.0);
         assert!(loaded.mid_profile.mirror);
         assert!(!loaded.mid_profile.blink);
+        assert!(loaded.default_profile.blink);
         assert_eq!(loaded.device, settings.device);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -402,9 +433,31 @@ mod tests {
         let settings = Settings::load(&path).unwrap();
         assert_eq!(settings.gate_db, -52.0);
         assert!(settings.mirror);
+        assert_eq!(settings.default_voice_gain_db, 0.0);
+        assert!(settings.default_profile.blink);
+        assert_eq!(settings.default_profile.bounce, 1.0);
         assert_eq!(settings.low_profile, FrequencyProfile::default());
         assert_eq!(settings.mid_profile, FrequencyProfile::default());
         assert_eq!(settings.high_profile, FrequencyProfile::default());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn legacy_default_profiles_inherit_global_blinking_once() {
+        let path = std::env::temp_dir().join(format!(
+            "mic-freq-legacy-default-blink-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            br#"{"blink": true, "default_profile": {"enabled": true, "blink": false}}"#,
+        )
+        .unwrap();
+        let mut settings = Settings::load(&path).unwrap();
+        assert!(settings.default_profile.blink);
+        settings.default_profile.blink = false;
+        settings.save(&path).unwrap();
+        assert!(!Settings::load(&path).unwrap().default_profile.blink);
         std::fs::remove_file(path).unwrap();
     }
 

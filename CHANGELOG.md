@@ -1,5 +1,34 @@
 # Changelog
 
+## 20.0.0-rc.3 (2026-12-06)
+
+### Added
+
+- Added QR-code PNG generation from clipboard text, storing the generated image
+  in the current grid's managed assets and recording it as an undoable grid edit.
+
+### Changed
+
+- Hardened package output path checks and made distribution require and verify
+  an archive checksum, including explicitly selected archives.
+- Package checksum manifests now contain only the archive built in that run.
+
+## 20.0.0-rc.2 (2026-12-06)
+
+### Added
+
+- Game windows now use an aspect-preserving virtual canvas that scales with
+  window size; mouse coordinates follow the same transform. F11 toggles
+  fullscreen and F3 shows live FPS/frame-time diagnostics in `Selenite::Game`.
+- All bundled games, including the raylib-bindings Pong example, resize with
+  their windows while preserving their original gameplay layout.
+
+### Changed
+
+- Portable packages ship the full game catalog and grid importer in both
+  Selenite bundles, and the release verifier checks the packaged source tree.
+- Bumped the Selenite suite to 20.0.0-rc.2.
+
 ## mic_freq 6.0.0 (2026-11-29)
 
 - Rhai scripts can return `band: "auto"` to follow live pitch again, or
